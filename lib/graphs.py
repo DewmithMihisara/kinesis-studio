@@ -71,9 +71,9 @@ def wan_i2v(image, prompt, seed, frames=81, width=832, height=480, steps=4, shif
     return g
 
 
-def finish(clip, prefix="studio/finish"):
-    """832x480 at 16 fps to 1920x1080 at 24 fps: add in-between frames, then upscale, then trim to 16:9."""
-    return {
+def finish(clip, prefix="studio/finish", between=True):
+    """832x480 to 1920x1080, trimmed to 16:9. Clips at 16 fps also get in-between frames, which makes them 24 fps."""
+    g = {
         "load": _n("VHS_LoadVideo", video=clip, force_rate=0, custom_width=0, custom_height=0, frame_load_cap=0,
                    skip_first_frames=0, select_every_nth=1),
         "rife": _n("FrameInterpolationModelLoader", model_name="rife_v4.26.safetensors"),
@@ -87,6 +87,12 @@ def finish(clip, prefix="studio/finish"):
                    format="video/h264-mp4", pix_fmt="yuv420p", crf=10, save_metadata=False, trim_to_audio=False,
                    pingpong=False, save_output=True),
     }
+    if not between:  # a lip-sync clip keeps its own 25 fps, so mouth and voice stay together
+        for step in ("rife", "between", "fps24"):
+            del g[step]
+        g["up"]["inputs"]["image"] = ["load", 0]
+        g["save"]["inputs"]["frame_rate"] = TALK_FPS
+    return g
 
 
 def foley(clip, prompt, seed, duration, prefix="studio/sfx"):

@@ -9,7 +9,7 @@ from lib import process as P
 from studio import timing
 from studio.store import Problem
 
-TYPES = ("practice", "voice", "sheet", "sound", "pictures", "clips", "effects", "final")
+TYPES = ("practice", "voice", "sheet", "sound", "lines", "pictures", "clips", "effects", "final")
 HELD = ("stopped", "paused")
 HISTORY = 30
 IDLE_CLOSE = 300  # close ComfyUI after this many quiet seconds, to give its memory back
@@ -79,6 +79,8 @@ class Queue:
     def add(self, job_type, params, confirmed=False):
         mod = module(job_type)
         units = mod.plan(params)
+        if not units:
+            raise Problem("Everything here is already made.")
         level, message = preflight(job_type, self.monitor.latest, self.monitor.config)
         if level == "no":
             raise Problem(message)

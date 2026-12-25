@@ -3,13 +3,14 @@
     "image": [{"size": 1, "seconds": 38}],
     "clip": [{"size": 53, "seconds": 200}, {"size": 61, "seconds": 224}, {"size": 81, "seconds": 334}],
     "upscale": [{"size": 60, "seconds": 30}],
-    "line": [{"size": 1, "seconds": 5}],
+    "line": [{"size": 1, "seconds": 19}, {"size": 6, "seconds": 50}],
     "practice": [{"size": 12, "seconds": 6}],
     "test line": [{"size": 1, "seconds": 35}],
     "sound background": [{"size": 1, "seconds": 28}],
     "sound effect": [{"size": 1, "seconds": 10}],
-    "effects": [{"size": 1, "seconds": 8}]
+    "effects": [{"size": 1, "seconds": 8}],
+    "assemble": [{"size": 10, "seconds": 25}]
   },
-  "start": {"voice": 3, "sheet": 30, "sound": 25, "pictures": 30, "clips": 30, "effects": 25, "final": 25, "practice": 1},
-  "memory_gb": {"voice": 8, "sheet": 18, "sound": 12, "pictures": 18, "clips": 32, "effects": 12, "final": 12, "practice": 1}
+  "start": {"voice": 3, "sheet": 30, "sound": 25, "pictures": 30, "clips": 30, "effects": 25, "final": 25, "practice": 1, "lines": 2},
+  "memory_gb": {"voice": 8, "sheet": 18, "sound": 12, "pictures": 18, "clips": 32, "effects": 12, "final": 12, "practice": 1, "lines": 8}
 }

@@ -1,4 +1,5 @@
 """Episode manifests, shot timing, and the fingerprints that decide whether a file is still current."""
+import functools
 import hashlib
 import json
 import math
@@ -28,11 +29,17 @@ def frames_for(seconds: float, fps: int = 16, limit: int = 81) -> int:
     return frames
 
 
+@functools.lru_cache(maxsize=2000)
+def _digest(path, size, changed) -> bytes:
+    with open(path, "rb") as fh:
+        return hashlib.file_digest(fh, "sha256").digest()
+
+
 def fingerprint(*parts, files=()) -> str:
     h = hashlib.sha256(json.dumps(parts, sort_keys=True).encode())
     for f in files:
-        with open(f, "rb") as fh:
-            h.update(hashlib.file_digest(fh, "sha256").digest())
+        info = Path(f).stat()
+        h.update(_digest(str(f), info.st_size, info.st_mtime_ns))
     return h.hexdigest()
 
 

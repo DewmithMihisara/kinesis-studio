@@ -115,7 +115,7 @@ def delete(kind, item_id) -> int:
     if users:
         raise Problem("Still used by " + ", ".join(users) + ". Replace it there first.")
     if kind == "videos":
-        return remove(root("videos") / f"{item_id}.mp4") + remove(file("videos", item_id))
+        return sum(remove(root("videos") / f"{item_id}.{end}") for end in ("mp4", "jpg", "json"))
     freed = remove(folder(kind, item_id))
     if kind == "stories" and folder("work", item_id).exists():
         freed += remove(folder("work", item_id))

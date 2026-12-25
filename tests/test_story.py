@@ -1,0 +1,191 @@
+import json
+import subprocess
+
+import pytest
+
+from lib import manifest
+from lib import process as P
+from studio import audio, film as F
+from studio import mix, store, stories
+from studio.film import Film
+from studio.jobs import clips, effects, final, lines, pictures
+from studio.store import Problem
+from tests.test_studio import folders, queue  # noqa: F401
+
+
+@pytest.fixture
+def story(monkeypatch):
+    monkeypatch.setattr(stories, "queue", queue())
+    v = store.create("voices", name="Narrator", ready=True, exaggeration=0.5, cfg_weight=0.4)
+    (store.folder("voices", v["id"]) / "sample.wav").write_bytes(b"voice")
+    c = store.create("characters", name="Mira", description="A tall sailor in a red coat", voice=v["id"], picked=True, ready=True)
+    for view in ("front", "side", "back", "face", "three_quarter"):
+        (store.folder("characters", c["id"]) / f"{view}.png").write_bytes(view.encode())
+    for name, group in (("Rain", "background"), ("Door", "effect")):
+        s = store.create("sounds", name=name, group=group, ready=True, seconds=1.0)
+        audio.ffmpeg("-f", "lavfi", "-i", "sine=300:d=1", store.folder("sounds", s["id"]) / "sound.flac")
+    sound = {s["name"]: s["id"] for s in store.all_items("sounds")}
+    base = {"see": "Mira at a door", "move": "She waves", "characters": [c["id"]]}
+    made = stories.new_story({"title": "Trial", "narrator": v["id"], "scenes": [{"place": "Harbour", "background": sound["Rain"], "shots": [
+        {**base, "speech": "narrator", "text": "It was raining in the harbour."},
+        {**base, "speech": "on", "speaker": c["id"], "text": "Is anyone home?", "framing": "close"},
+        {**base, "speech": "none", "seconds": 2, "sounds": [{"sound": sound["Door"], "at": 0.5}], "make_sound": "footsteps"}]}]})
+    return made["id"]
+
+
+def make(film, stage, seconds=1.5):
+    """Stands in for the real jobs: small real files with the right keys."""
+    for shot, n in film.missing(stage):
+        dest = film.path(shot, stage, n)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if stage == "voice":
+            audio.ffmpeg("-f", "lavfi", "-i", f"sine={400 + n * 50}:d={seconds}", dest)
+            P.write_json(dest.with_suffix(".json"), {"seconds": seconds, "match": 1, "heard": "", "too_long": False})
+        elif stage == "picture":
+            dest.write_bytes(f"picture {n}".encode())
+        elif stage == "clip":
+            rate = 25 if shot["speech"] == "on" else 16
+            audio.ffmpeg("-f", "lavfi", "-i", f"testsrc2=s=832x480:r={rate}", "-frames:v", film.frames(shot), "-pix_fmt", "yuv420p", dest)
+        else:
+            audio.ffmpeg("-f", "lavfi", "-i", "sine=200:d=2", dest)
+        manifest.mark(dest, film.key(shot, stage, n))
+
+
+def approve_all(sid, *stages):
+    for stage in stages:
+        make(Film(sid), stage)
+        for s in Film(sid).shots:
+            if Film(sid).needs(s, stage):
+                stories.pick(sid, {"shot": s["id"], "stage": stage, "n": 1})
+    return Film(sid)
+
+
+def test_a_complete_story_has_no_problems(story):
+    assert F.check(store.get("stories", story)) == []
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"see": ""}, "what we see"), ({"move": ""}, "what moves"), ({"text": ""}, "write the line"),
+    ({"text": "word " * 60}, "Split it"), ({"speech": "on", "characters": []}, "choose who speaks")])
+def test_check_names_what_is_missing(story, change, words):
+    s = store.get("stories", story)
+    s["scenes"][0]["shots"][0].update(change)
+    assert any(words in p["text"] and p["shot"] for p in F.check(s))
+
+
+def test_saving_drops_unknown_fields_and_keeps_seeds(story):
+    s = store.get("stories", story)
+    seed = s["scenes"][0]["shots"][0]["seed"]
+    s["scenes"][0]["shots"][0].update(seed=5, evil="x", framing="nonsense", see="a" * 5000)
+    s["scenes"][0]["shots"].append({"id": s["scenes"][0]["shots"][0]["id"], "see": "copy"})
+    shot = stories.save_story(story, s)["story"]["scenes"][0]["shots"]
+    assert shot[0]["seed"] == seed and "evil" not in shot[0] and shot[0]["framing"] == "medium" and len(shot[0]["see"]) == 600
+    assert shot[3]["id"] != shot[0]["id"]
+
+
+def test_an_old_window_cannot_overwrite_newer_text(story):
+    s = store.get("stories", story)
+    stories.save_story(story, json.loads(json.dumps(s)))
+    with pytest.raises(Problem, match="another window"):
+        stories.save_story(story, s)
+
+
+def test_only_the_changed_shot_is_made_again(story):
+    film = approve_all(story, "voice", "picture", "clip", "sound")
+    assert all(film.approved(s) for s in F.STAGES)
+    first, second, third = film.shots
+    stories.redo(story, {"shot": first["id"], "stage": "picture", "text": "Mira on a boat"})
+    film = Film(story)
+    first, second, third = film.shots
+    assert {s["id"] for s, _ in film.missing("picture")} == {first["id"]}
+    assert len(film.missing("picture")) == 4 and film.missing("clip") == []  # the clip waits for a new picture
+    assert not film.picked(first, "clip") and film.picked(second, "clip") and film.picked(third, "clip")
+    assert film.picked(first, "voice")
+
+
+def test_redo_with_the_same_text_adds_options(story):
+    film = approve_all(story, "voice", "picture")
+    s = film.shots[0]
+    stories.redo(story, {"shot": s["id"], "stage": "picture", "text": s["see"]})
+    film = Film(story)
+    assert [n for _, n in film.missing("picture")] == [5, 6] and film.current(s, "picture", 1)
+
+
+def test_volume_and_order_do_not_remake_anything(story):
+    film = approve_all(story, "voice", "picture", "clip", "sound")
+    stories.volume(story, {"shot": film.shots[2]["id"], "index": 0, "gain": -10})
+    s = store.get("stories", story)
+    s["scenes"][0]["shots"].reverse()
+    stories.save_story(story, s)
+    assert all(Film(story).approved(st) for st in F.STAGES)
+
+
+def test_job_plans_follow_the_approvals(story):
+    p = {"id": story}
+    assert lines.plan(p) == [["line", 4]] and len(pictures.plan(p)) == 12
+    assert clips.plan(p) == [] and effects.plan(p) == []
+    approve_all(story, "voice", "picture")
+    assert [k for k, _ in clips.plan(p)] == ["clip", "clip", "talk"]
+    with pytest.raises(Problem, match="Approve"):
+        final.plan(p)
+    approve_all(story, "clip", "sound")
+    assert [k for k, _ in final.plan(p)] == ["upscale"] * 3 + ["assemble"]
+
+
+def test_a_take_that_is_too_long_cannot_be_approved(story):
+    film = Film(story)
+    make(film, "voice")
+    s = film.shots[0]
+    P.write_json(film.path(s, "voice", 1).with_suffix(".json"), {"seconds": 9.0, "too_long": True})
+    with pytest.raises(Problem, match="limit"):
+        stories.pick(story, {"shot": s["id"], "stage": "voice", "n": 1})
+
+
+def probe(f, what, stream):
+    return subprocess.run(["ffprobe", "-v", "error", "-select_streams", stream, "-count_frames", "-show_entries", f"stream={what}",
+                           "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip()
+
+
+def test_rough_cut_final_and_cleanup(story):
+    film = approve_all(story, "voice", "picture", "clip", "sound")
+    rough = mix.rough(film)
+    before = rough.stat().st_mtime_ns
+    assert mix.rough(Film(story)).stat().st_mtime_ns == before  # reused when nothing changed
+    use = {}
+    for s in film.shots:
+        big, key = final._big(film, s)
+        big.write_bytes(film.picked(s, "clip").read_bytes())
+        manifest.mark(big, key)
+        use[s["id"]] = big
+    out = film.home / "final.mp4"
+    length = mix.build(film, out, use, True)
+    manifest.mark(out, mix.key(film, True, use))
+    P.write_json(film.home / "final.json", {"seconds": length})
+    assert probe(out, "width,height,r_frame_rate,nb_read_frames", "v:0") == f"1920,1080,24/1,{round(length * 24)}"
+    assert abs(float(probe(out, "duration", "a:0").split(",")[0]) - length) < 0.05
+
+    listed = stories.cleanup_list(story)
+    real = sum(f.stat().st_size for f in film.home.rglob("*") if f.is_file() and f.name != "final.mp4")
+    assert listed["bytes"] == real
+    done = stories.accept(story)
+    assert not film.home.exists() and (store.root("videos") / f"{done['video']}.mp4").exists()
+    assert store.get("stories", story) and len(store.all_items("sounds")) == 2 and len(store.all_items("characters")) == 1
+    assert stories.videos()[0]["title"] == "Trial"
+    stories.delete_video(done["video"])
+    assert stories.videos() == [] and list(store.root("videos").iterdir()) == []
+
+
+def test_accept_refuses_a_video_that_no_longer_matches(story):
+    film = Film(story)
+    film.home.mkdir(parents=True)
+    (film.home / "final.mp4").write_bytes(b"old")
+    with pytest.raises(Problem, match="Render it again"):
+        stories.accept(story)
+    assert film.home.exists()
+
+
+def test_an_unfinished_character_is_reported_and_does_not_break_the_page(story):
+    c = store.all_items("characters")[0]
+    store.save("characters", {**c, "ready": False})
+    page = stories.view(story)
+    assert page["problems"] and page["shots"][0]["stages"]["picture"]["options"] == []

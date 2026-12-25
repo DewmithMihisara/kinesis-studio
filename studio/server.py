@@ -10,7 +10,7 @@ from fastapi import Body, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from lib import process as P
-from studio import library, store, timing
+from studio import library, store, stories, timing
 from studio import queue as Q
 from studio.cutoff import Cutoff
 from studio.monitor import Monitor
@@ -35,8 +35,9 @@ def on_trip(reason):
 
 monitor = Monitor(on_trip)
 cutoff = Cutoff(memory_now, monitor.config["grace_seconds"])
-queue = library.queue = Q.Queue(monitor, cutoff)
+queue = library.queue = stories.queue = Q.Queue(monitor, cutoff)
 app.include_router(library.api)
+app.include_router(stories.api)
 
 
 @app.middleware("http")
