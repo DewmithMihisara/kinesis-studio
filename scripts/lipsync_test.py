@@ -63,7 +63,8 @@ def prepare():
 
 
 def render(which):
-    comfy.start()
+    # Locked memory off, and every helper model is let go after use: the lip-sync part and the video model barely fit together.
+    comfy.start(["--disable-pinned-memory", "--cache-none"])
     voice, driver = OUT / f"{which}.wav", OUT / f"{which}.driver.wav"
     length = LEAD + seconds(voice) + 0.4
     # The picture is driven by the same audio, with the same lead-in, that goes into the finished file.
