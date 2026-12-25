@@ -104,3 +104,59 @@ def foley(clip, prompt, seed, duration, prefix="studio/sfx"):
                      force_offload=True),
         "save": _n("SaveAudio", audio=["sample", 0], filename_prefix=prefix),
     }
+
+
+TALK_FPS, TALK_WINDOW, TALK_OVERLAP = 25, 81, 9
+
+
+def talk_windows(frames):
+    """Split a talking shot into windows of up to 81 frames. Each later window repeats 9 frames of the one before."""
+    windows, done = [TALK_WINDOW if frames > TALK_WINDOW else max(5, -(-(frames - 1) // 4) * 4 + 1)], 0
+    done = windows[0]
+    while done < frames:
+        need = min(TALK_WINDOW, -(-(frames - done + TALK_OVERLAP - 1) // 4) * 4 + 1)
+        windows.append(need)
+        done += need - TALK_OVERLAP
+    return windows
+
+
+def lipsync(image, audio, prompt, seed, frames, width=832, height=480, steps=4, shift=8.0, prefix="studio/talk"):
+    """InfiniteTalk on Wan 2.1: the picture speaks the audio file. 25 fps, which the audio timing depends on."""
+    g = {
+        "clip": _n("CLIPLoaderGGUF", clip_name="umt5-xxl-encoder-Q5_K_M.gguf", type="wan"),
+        "pos": _n("CLIPTextEncode", clip=["clip", 0], text=prompt),
+        "neg": _n("CLIPTextEncode", clip=["clip", 0], text=WAN_NEGATIVE),
+        "vae": _n("VAELoader", vae_name="Wan2.1_VAE.safetensors"),
+        "img": _n("LoadImage", image=image),
+        "cv": _n("CLIPVisionLoader", clip_name="clip_vision_h.safetensors"),
+        "see": _n("CLIPVisionEncode", clip_vision=["cv", 0], image=["img", 0], crop="none"),
+        "voice": _n("LoadAudio", audio=audio),
+        "ears": _n("AudioEncoderLoader", audio_encoder_name="wav2vec2-chinese-base_fp16.safetensors"),
+        "hear": _n("AudioEncoderEncode", audio_encoder=["ears", 0], audio=["voice", 0]),
+        "unet": _n("UnetLoaderGGUF", unet_name="wan2.1-i2v-14b-480p-Q4_K_S.gguf"),
+        "lora": _n("LoraLoaderModelOnly", model=["unet", 0], strength_model=1.0,
+                   lora_name="lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors"),
+        "shift": _n("ModelSamplingSD3", model=["lora", 0], shift=shift),
+        "patch": _n("ModelPatchLoader", name="wan2.1_infiniteTalk_single_fp16.safetensors"),
+    }
+    film = None
+    for i, length in enumerate(talk_windows(frames)):
+        more = {"previous_frames": film} if film else {}
+        g[f"talk{i}"] = _n("WanInfiniteTalkToVideo", mode="single_speaker", model=["shift", 0], model_patch=["patch", 0],
+                           positive=["pos", 0], negative=["neg", 0], vae=["vae", 0], width=width, height=height,
+                           length=length, clip_vision_output=["see", 0], start_image=["img", 0],
+                           audio_encoder_output_1=["hear", 0], motion_frame_count=TALK_OVERLAP, audio_scale=1.0, **more)
+        g[f"sample{i}"] = _n("KSampler", model=[f"talk{i}", 0], positive=[f"talk{i}", 1], negative=[f"talk{i}", 2],
+                             latent_image=[f"talk{i}", 3], seed=seed + i, steps=steps, cfg=1.0, sampler_name="euler",
+                             scheduler="simple", denoise=1.0)
+        g[f"decode{i}"] = _n("VAEDecode", samples=[f"sample{i}", 0], vae=["vae", 0])
+        if film:
+            g[f"new{i}"] = _n("ImageFromBatch", image=[f"decode{i}", 0], batch_index=TALK_OVERLAP, length=4096)
+            g[f"film{i}"] = _n("ImageBatch", image1=film, image2=[f"new{i}", 0])
+            film = [f"film{i}", 0]
+        else:
+            film = [f"decode{i}", 0]
+    g["save"] = _n("VHS_VideoCombine", images=film, frame_rate=TALK_FPS, loop_count=0, filename_prefix=prefix,
+                   format="video/h264-mp4", pix_fmt="yuv420p", crf=14, save_metadata=False, trim_to_audio=False,
+                   pingpong=False, save_output=True)
+    return g

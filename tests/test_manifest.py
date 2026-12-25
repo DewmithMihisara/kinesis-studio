@@ -1,5 +1,6 @@
 import pytest
 
+from lib import graphs
 from lib import manifest as M
 
 
@@ -24,3 +25,11 @@ def test_changed_input_is_not_current(tmp_path):
 
 def test_pilot_manifest_loads():
     assert [s["id"] for s in M.load("episode_01")["shots"]] == ["s01", "s02", "s03"]
+
+
+def test_talk_windows_cover_the_line():
+    for frames in range(1, 400):
+        w = graphs.talk_windows(frames)
+        total = w[0] + sum(n - graphs.TALK_OVERLAP for n in w[1:])
+        assert total >= frames and all(n <= 81 and n % 4 == 1 and n > 0 for n in w)
+        assert all(n > graphs.TALK_OVERLAP for n in w[1:])
