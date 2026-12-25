@@ -38,6 +38,34 @@ def klein(prompt, seed, width=1024, height=1024, refs=(), steps=4, prefix="studi
     return g
 
 
+def shape(image, prefix="studio/shape"):
+    """Measures the 3D shape of a picture (MoGe) and saves it as a mesh."""
+    return {
+        "model": _n("LoadMoGeModel", model_name="moge_3_vitl_fp16.safetensors"),
+        "img": _n("LoadImage", image=image),
+        "look": _n("MoGeInference", moge_model=["model", 0], image=["img", 0], resolution_level=9, fov_x_degrees=0.0,
+                   batch_size=1, force_projection=True, apply_mask=False, refine_steps=3),
+        "mesh": _n("MoGePointMapToMesh", moge_geometry=["look", 0], batch_index=0, decimation=1,
+                   discontinuity_threshold=0.04, texture=False),
+        "save": _n("SaveGLB", mesh=["mesh", 0], filename_prefix=prefix),
+    }
+
+
+def fill(image, gap, prompt, seed, width, height, prefix="studio/fill"):
+    """Klein paints only where the gap mask is white. Every other pixel is copied from the given picture."""
+    g = klein(prompt, seed, width, height, refs=[image], prefix=prefix)
+    g["gap"] = _n("LoadImageMask", image=gap, channel="red")
+    g["start"] = _n("VAEEncode", pixels=["img0", 0], vae=["vae", 0])
+    g["hold"] = _n("SetLatentNoiseMask", samples=["start", 0], mask=["gap", 0])
+    g["sample"]["inputs"]["latent_image"] = ["hold", 0]
+    g["soft"] = _n("GrowMaskWithBlur", mask=["gap", 0], expand=2, incremental_expandrate=0.0, tapered_corners=True,
+                   flip_input=False, blur_radius=2.0, lerp_alpha=1.0, decay_factor=1.0, fill_holes=False)
+    g["join"] = _n("ImageCompositeMasked", destination=["img0", 0], source=["decode", 0], x=0, y=0, resize_source=False,
+                   mask=["soft", 0])
+    g["save"]["inputs"]["images"] = ["join", 0]
+    return g
+
+
 def wan_i2v(image, prompt, seed, frames=81, width=832, height=480, steps=4, shift=5.0, prefix="studio/clip"):
     """Wan 2.2 image-to-video: the high-noise model does the first half, the low-noise model the rest."""
     if (frames - 1) % 4:
