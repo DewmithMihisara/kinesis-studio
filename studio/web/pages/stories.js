@@ -1,0 +1,166 @@
+import { h, icon, btn, api, act, ask, head, section, field, seg, sheet, play, clock, bytes, toast } from '../kit.js';
+
+const FRAMING = [['wide', 'Wide, whole place'], ['medium', 'Medium, waist up'], ['close', 'Close-up, face'], ['side', 'From the side'], ['behind', 'From behind']];
+const SPEECH = [['none', 'No one'], ['narrator', 'Narrator'], ['off', 'A character off screen'], ['on', 'A character on screen, lip-sync']];
+const newId = () => [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(16).padStart(2, '0')).join('');
+const newShot = like => ({ id: newId(), see: '', move: '', framing: 'medium', characters: like?.characters || [], speech: 'none', speaker: null, text: '', seconds: 3, sounds: [], make_sound: '', make_gain: 0 });
+
+export default async function stories(view, id) { return id ? builder(view, id) : list(view); }
+
+async function list(view) {
+  const grid = h('div', { class: 'list' });
+  const load = act(async () => {
+    const all = await api('stories');
+    grid.replaceChildren(...(all.length ? all.map(row) : [h('div', { class: 'empty' }, h('b', {}, 'No stories yet'), h('p', { class: 'muted' }, 'Write your first story, scene by scene.'))]));
+  });
+  const row = s => h('div', {}, h('div', { class: 'grow' }, h('b', {}, s.title),
+    h('p', { class: 'small muted num' }, `${s.shots} ${s.shots === 1 ? 'shot' : 'shots'}, about ${clock(s.seconds)}${s.work ? `, ${bytes(s.work)} of generated parts` : ''}`)),
+    s.problems ? h('span', { class: 'badge warn' }, `${s.problems} ${s.problems === 1 ? 'thing' : 'things'} to finish`) : h('span', { class: 'badge ok' }, 'Ready to generate'),
+    h('a', { class: 'btn', href: '#stories/' + s.id }, icon('pencil'), 'Write'), h('a', { class: 'btn', href: '#generator/' + s.id }, icon('clapperboard'), 'Generate'),
+    btn('Delete', act(async () => {
+      if (!await ask({ title: `Delete ${s.title}?`, body: `This deletes the written story and its generated parts (${bytes(s.bytes)}). Finished videos stay. It cannot be undone.`, ok: 'Delete story', danger: true })) return;
+      await api('stories/' + s.id, 'DELETE'); load();
+    }), { kind: 'ghost danger' }));
+  const add = () => sheet({ title: 'New story', ok: 'Start writing', body: field('Title', h('input', { class: 'input', name: 'title', required: true, maxLength: 100 })),
+    save: async f => { const s = await api('stories', 'POST', { title: f.elements.title.value }); location.hash = 'stories/' + s.id; } });
+  view.append(head('book-open', 'Stories'), h('div', { class: 'page' }, section('Your stories', 'Write what we see and what is said. The generator turns it into video.', btn('New story', add, { kind: 'primary', ic: 'plus' }), grid)));
+  await load();
+}
+
+async function builder(view, id) {
+  const [data, voices, people, sounds, film] = await Promise.all([api('stories/' + id), api('items/voices'), api('items/characters'), api('items/sounds'), api('film/' + id)]);
+  const story = data.story, ready = people.filter(c => c.picked), ok = sounds.filter(s => s.ready);
+  let problems = data.problems, at = { kind: 'shot', id: story.scenes[0]?.shots[0]?.id };
+  if (!at.id) at = { kind: 'story' };
+  const left = h('div', { class: 'pane-left' }), mid = h('div', { class: 'pane-mid' }), right = h('div', { class: 'pane-right' });
+  const saved = h('small', { class: 'muted', role: 'status' }, 'Saved'), title = h('b', { class: 'cut' }, story.title);
+
+  // Saving: a moment after the last change, one save at a time, and always before leaving.
+  let timer, busy = null, dirty = false;
+  const save = async () => {
+    clearTimeout(timer);
+    if (busy) { await busy; }
+    if (!dirty) return;
+    dirty = false; saved.textContent = 'Saving…';
+    busy = api('stories/' + id, 'PUT', story).then(r => { story.updated = r.story.updated; problems = r.problems; saved.textContent = 'Saved'; drawLeft(); drawNotes(); })
+      .catch(e => { dirty = true; saved.textContent = 'Not saved'; toast(e.message); throw e; }).finally(() => { busy = null; });
+    return busy;
+  };
+  const changed = () => { dirty = true; saved.textContent = 'Saving…'; clearTimeout(timer); timer = setTimeout(() => save().catch(() => {}), 700); };
+  const leaving = e => { if (dirty || busy) { e.preventDefault(); save().catch(() => {}); } };
+  addEventListener('beforeunload', leaving);
+  addEventListener('hashchange', () => { removeEventListener('beforeunload', leaving); save().catch(() => {}); }, { once: true });
+
+  const shots = () => story.scenes.flatMap(s => s.shots);
+  const sceneOf = shotId => story.scenes.find(sc => sc.shots.some(s => s.id === shotId));
+  const go = (kind, i) => { at = { kind, id: i }; draw(); mid.scrollTop = right.scrollTop = 0; };
+  const input = (o, key, props = {}, tag = 'input') => {
+    const el = h(tag, { class: tag === 'input' ? 'input' : '', value: o[key] ?? '', ...props, oninput: () => { o[key] = el.value; props.after?.(); changed(); } });
+    return el;
+  };
+  const choose = (options, value, onpick) => h('select', { onchange: e => { onpick(e.target.value || null); changed(); } }, options.map(([v, l]) => h('option', { value: v ?? '', selected: (v ?? '') === (value ?? '') }, l)));
+  const slider = (o, key) => { const out = h('small', { class: 'muted num' }); const say = () => { out.textContent = `${o[key] > 0 ? '+' : ''}${o[key]} dB`; }; o[key] ??= 0; say();
+    return field('Volume', h('div', { class: 'row nowrap' }, h('input', { type: 'range', min: -24, max: 12, step: 1, value: o[key], 'aria-label': 'Volume', oninput: e => { o[key] = +e.target.value; say(); changed(); } }), out)); };
+  const guess = s => s.speech === 'none' ? s.seconds : s.text.length / data.limits.letters + 0.6;
+  const limit = s => s.speech === 'on' ? data.limits.on : data.limits.other;
+  const over = s => s.speech !== 'none' && s.text.length / data.limits.letters > limit(s);
+  const move = (arr, i, by) => { const j = i + by; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; changed(); draw(); };
+
+  const drawLeft = () => {
+    let n = 0;
+    const item = (kind, o, cls, ...kids) => h('button', { type: 'button', class: 'item ' + cls, 'aria-current': String(at.kind === kind && at.id === o?.id), onclick: () => go(kind, o?.id) }, kids);
+    left.replaceChildren(item('story', null, '', icon('book-open'), h('span', { class: 'cut' }, 'Story settings')),
+      ...story.scenes.flatMap((sc, i) => [item('scene', sc, 'scene', h('span', { class: 'cut' }, `Scene ${i + 1}${sc.place ? ': ' + sc.place : ''}`), problems.some(p => p.scene === sc.id) && icon('triangle-alert')),
+        ...sc.shots.map(s => item('shot', s, '', h('span', { class: 'num muted' }, ++n), h('span', { class: 'cut' }, s.see || 'Empty shot'), problems.some(p => p.shot === s.id) || over(s) ? h('span', { title: 'Something to finish', class: 'badge warn' }, '!') : h('small', { class: 'muted num' }, guess(s).toFixed(1) + ' s'))),
+        h('button', { type: 'button', class: 'item muted', onclick: () => { const s = newShot(sc.shots.at(-1)); sc.shots.push(s); changed(); go('shot', s.id); } }, icon('plus'), 'Add shot')]),
+      h('button', { type: 'button', class: 'item scene', onclick: () => { const sc = { id: newId(), place: '', time: 'day', background: null, background_gain: 0, shots: [newShot()] }; story.scenes.push(sc); changed(); go('scene', sc.id); } }, icon('plus'), 'Add scene'));
+  };
+
+  const notes = h('div', { class: 'notes' });
+  const drawNotes = () => {
+    const mine = problems.filter(p => at.kind === 'shot' ? p.shot === at.id : at.kind === 'scene' ? p.scene === at.id : !p.shot && !p.scene);
+    notes.hidden = !mine.length; notes.replaceChildren(...mine.map(p => h('p', { class: 'small', style: 'color:var(--warn)' }, p.text)));
+  };
+
+  function draw() { drawLeft(); drawNotes(); ({ story: drawStory, scene: drawScene, shot: drawShot })[at.kind](); }
+
+  function drawStory() {
+    const total = shots().reduce((t, s) => t + guess(s), 0);
+    mid.replaceChildren(notes, field('Title', input(story, 'title', { maxLength: 100, required: true, after: () => { title.textContent = story.title; } })),
+      field('Look of the pictures', input(story, 'look', { maxLength: 800, rows: 5 }, 'textarea'), 'Used for every picture. The studio look is filled in for you.'),
+      h('p', { class: 'muted num' }, `${story.scenes.length} scenes, ${shots().length} shots, about ${clock(total)} long.`));
+    right.replaceChildren(field('Narrator voice', choose([[null, 'Choose a voice'], ...voices.map(v => [v.id, v.name])], story.narrator, v => { story.narrator = v; })),
+      h('div', { class: 'field' }, h('span', {}, 'Movement'), seg([['twos', 'Stepped'], ['smooth', 'Smooth']], story.motion, v => { story.motion = v; changed(); }), h('small', { class: 'muted' }, 'Stepped holds each drawing for two frames, like hand-drawn animation.')));
+  }
+
+  function drawScene() {
+    const sc = story.scenes.find(s => s.id === at.id), i = story.scenes.indexOf(sc);
+    if (!sc) return go('story');
+    mid.replaceChildren(notes, field('Where are we?', input(sc, 'place', { maxLength: 200, placeholder: 'A narrow street in an old harbour town' })), field('Time of day and light', input(sc, 'time', { maxLength: 60, placeholder: 'early morning, soft light' })));
+    const bg = ok.find(s => s.id === sc.background);
+    right.replaceChildren(h('div', { class: 'sub' }, field('Background sound', choose([[null, 'None'], ...ok.filter(s => s.group === 'background').map(s => [s.id, s.name])], sc.background, v => { sc.background = v; drawScene(); }), 'Plays under every shot of this scene.'),
+      bg && [slider(sc, 'background_gain'), h('div', {}, play(`/media/sounds/${bg.id}/sound.flac`, 'Listen', { loop: true }))]),
+    order(story.scenes, i, 'scene', `This also deletes its ${sc.shots.length} shots.`));
+  }
+
+  const order = (arr, i, what, note) => h('div', { class: 'sub' }, h('div', { class: 'row' }, btn('Move up', () => move(arr, i, -1), { disabled: !i, ic: 'chevron-up' }), btn('Move down', () => move(arr, i, 1), { disabled: i === arr.length - 1, ic: 'chevron-down' })),
+    h('div', {}, btn(`Delete ${what}`, act(async () => {
+      if (!await ask({ title: `Delete this ${what}?`, body: note, ok: 'Delete', danger: true })) return;
+      arr.splice(i, 1); changed(); const next = arr[Math.min(i, arr.length - 1)]; next ? go(what, next.id) : go('story');
+    }), { kind: 'ghost danger', ic: 'trash-2' })));
+
+  function drawShot() {
+    const sc = sceneOf(at.id), s = sc?.shots.find(x => x.id === at.id);
+    if (!s) return go('story');
+    const i = sc.shots.indexOf(s), made = film.shots.find(x => x.id === s.id)?.stages.picture, pic = made?.options.find(o => o.n === made.pick);
+    const count = h('small', { class: 'muted num', 'aria-live': 'polite' });
+    const say = () => {
+      const len = s.text.length / data.limits.letters;
+      count.textContent = !s.text ? 'The length appears as you type.' : over(s) ? `About ${len.toFixed(1)} seconds. The limit here is ${limit(s).toFixed(1)}, so shorten it or split it into two shots.` : `About ${len.toFixed(1)} of ${limit(s).toFixed(1)} seconds.`;
+      count.style.color = over(s) ? 'var(--warn)' : ''; split.hidden = !over(s);
+    };
+    const split = btn('Split into two shots', () => {
+      // Cut at the end of a sentence or a comma near the middle; otherwise at the nearest space.
+      const half = s.text.length / 2, near = re => [...s.text.matchAll(re)].map(m => m.index + 1).sort((a, b) => Math.abs(a - half) - Math.abs(b - half))[0];
+      const p = [near(/[.!?;,](?=\s)/g), near(/\s/g)].find(x => x && Math.abs(x - half) < half * 0.6);
+      if (!p) return toast('This line has no good place to split.');
+      const second = { ...structuredClone(s), id: newId(), text: s.text.slice(p).trim(), sounds: [], make_sound: '' };
+      s.text = s.text.slice(0, p).trim(); sc.shots.splice(i + 1, 0, second); changed(); draw();
+    }, { ic: 'copy' });
+    mid.replaceChildren(notes, h('div', { class: 'frame' }, pic ? h('img', { src: `/media/work/${pic.file}?v=${pic.at}`, alt: s.see }) : h('p', {}, s.see || 'The picture appears here once you have approved one in the generator.')),
+      field('What we see', input(s, 'see', { maxLength: 600, placeholder: 'The courier stands at a red door, holding a small parcel', after: () => drawLeft() }, 'textarea')),
+      field('What moves', input(s, 'move', { maxLength: 400, placeholder: 'They look up at the window, their scarf moves in the wind', rows: 2 }, 'textarea')),
+      s.speech !== 'none' && h('div', { class: 'field' }, field('Spoken line', input(s, 'text', { maxLength: 400, rows: 2, after: say }, 'textarea')), count, h('div', {}, split)));
+    say();
+
+    const slot = n => field(n ? 'Second character' : 'Character in the picture', choose([[null, 'No one'], ...ready.filter(c => c.id !== s.characters[1 - n]).map(c => [c.id, c.name])], s.characters[n], v => {
+      const c = [...s.characters]; v ? c[n] = v : c.splice(n, 1); s.characters = c.filter(Boolean); if (s.speech === 'on' && !s.characters.includes(s.speaker)) s.speaker = s.characters[0] || null; draw();
+    }));
+    const who = s.speech === 'on' ? ready.filter(c => s.characters.includes(c.id)) : ready;
+    const speech = h('div', { class: 'sub' }, field('Who speaks', choose(SPEECH, s.speech, v => { s.speech = v; if (v === 'on') s.speaker = s.characters.includes(s.speaker) ? s.speaker : s.characters[0] || null; draw(); })),
+      (s.speech === 'on' || s.speech === 'off') && field('Character', choose([[null, 'Choose a character'], ...who.map(c => [c.id, c.name])], s.speaker, v => { s.speaker = v; }), s.speech === 'on' && !who.length ? 'Put the character in the picture first.' : null),
+      s.speech === 'on' && s.framing !== 'close' && s.framing !== 'medium' && h('small', { style: 'color:var(--warn)' }, 'Lip-sync works best in a close-up or medium shot.'),
+      s.speech === 'none' && lengthField(s));
+    const effects = ok.filter(x => x.group === 'effect');
+    right.replaceChildren(h('div', { class: 'sub' }, field('Framing', choose(FRAMING, s.framing, v => { s.framing = v; draw(); })), slot(0), s.characters.length > 0 && slot(1)), speech,
+      h('div', { class: 'sub' }, h('h3', {}, 'Sound effects'), s.sounds.map((e, k) => { const it = ok.find(x => x.id === e.sound);
+        return h('div', { class: 'tile' }, h('div', { class: 'row nowrap' }, h('b', { class: 'cut grow' }, it?.name ?? 'Missing sound'), btn('', () => { s.sounds.splice(k, 1); changed(); drawShot(); }, { ic: 'x', kind: 'ghost square', 'aria-label': 'Remove sound' })),
+          field('Starts after (seconds)', h('input', { class: 'input', type: 'number', min: 0, max: 8, step: 0.1, value: e.at, oninput: x => { e.at = +x.target.value || 0; changed(); } })), slider(e, 'gain')); }),
+      s.sounds.length < 6 && h('select', { 'aria-label': 'Add a sound from the library', onchange: e => { s.sounds.push({ sound: e.target.value, at: 0, gain: 0 }); changed(); drawShot(); } }, h('option', { value: '' }, effects.length ? 'Add from the library…' : 'No effects in the library yet'), effects.map(x => h('option', { value: x.id }, x.name))),
+      field('Or describe a new sound', input(s, 'make_sound', { maxLength: 300, rows: 2, placeholder: 'footsteps on wet stone' }, 'textarea'), 'The generator makes 3 options that follow the movement.')),
+      order(sc.shots, i, 'shot', 'The text of this shot is deleted.'));
+  }
+  const lengthField = s => { const out = h('small', { class: 'muted num' }, s.seconds.toFixed(1) + ' s');
+    return field('Length', h('div', { class: 'row nowrap' }, h('input', { type: 'range', min: 1.5, max: 5, step: 0.5, value: s.seconds, oninput: e => { s.seconds = +e.target.value; out.textContent = s.seconds.toFixed(1) + ' s'; drawLeft(); changed(); } }), out)); };
+
+  const check = act(async () => {
+    await save();
+    if (!problems.length) return toast('The story is complete and ready to generate.');
+    const d = h('dialog', { onclose: () => d.remove() }, h('form', { method: 'dialog' }, h('h2', {}, `${problems.length} ${problems.length === 1 ? 'thing' : 'things'} to finish`),
+      h('div', { class: 'notes' }, problems.map(p => h('button', { type: 'button', onclick: () => { d.close(); p.shot ? go('shot', p.shot) : p.scene ? go('scene', p.scene) : go('story'); } }, p.text))), h('div', { class: 'row' }, h('button', { class: 'btn large' }, 'Close'))));
+    document.body.append(d); d.showModal();
+  });
+  view.append(h('div', { class: 'studio3' }, h('div', { class: 'topbar' }, h('a', { class: 'btn ghost square', href: '#stories', 'aria-label': 'All stories' }, icon('chevron-left')), title, saved, h('span', { class: 'grow' }), btn('Check story', check, { ic: 'check' }),
+    btn('Go to generator', act(async () => { await save(); location.hash = 'generator/' + id; }), { kind: 'primary', ic: 'clapperboard' })), h('div', { class: 'panes' }, left, mid, right)));
+  draw();
+}
