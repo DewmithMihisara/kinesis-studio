@@ -206,7 +206,7 @@ def cleanup_list(item_id: str):
                 continue
             name = PARTS.get(f.stem.split("_")[0].split(".")[0], "Drafts and notes")
             row = groups.setdefault(name, {"name": name, "files": 0, "bytes": 0})
-            row["files"] += 1
+            row["files"] += f.suffix not in (".key", ".json")  # small notes about a file are not worth counting
             row["bytes"] += f.stat().st_size
     return {"rows": sorted(groups.values(), key=lambda r: -r["bytes"]), "bytes": sum(r["bytes"] for r in groups.values()),
             "final": final_size}

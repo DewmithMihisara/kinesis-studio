@@ -129,7 +129,7 @@ async function studio(view, id, first) {
   async function accept() {
     const c = await api(`film/${id}/cleanup`);
     if (!await ask({ title: 'Accept this video?', ok: `Accept and delete ${bytes(c.bytes)}`, danger: true, body: h('div', { style: 'display:grid;gap:12px' }, h('p', { class: 'muted' }, `The finished video (${bytes(c.final)}), the written story and your libraries stay. These are deleted for good:`),
-      h('div', { class: 'list' }, c.rows.map(r => h('div', {}, h('span', { class: 'grow' }, r.name), h('span', { class: 'muted num' }, `${many(r.files, 'file')}, ${bytes(r.bytes)}`)))), h('p', { class: 'muted' }, 'To change this video later, its shots must be generated again.')) })) return;
+      h('div', { class: 'list' }, c.rows.map(r => h('div', {}, h('span', { class: 'grow' }, r.name), h('span', { class: 'muted num' }, `${r.files ? many(r.files, 'file') + ', ' : ''}${bytes(r.bytes)}`)))), h('p', { class: 'muted' }, 'To change this video later, its shots must be generated again.')) })) return;
     const r = await api(`film/${id}/accept`, 'POST'); toast(`Saved to Videos. Freed ${bytes(r.freed)}.`); location.hash = 'videos';
   }
 
