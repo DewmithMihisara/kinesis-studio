@@ -3,7 +3,7 @@
 A personal animation studio that runs entirely on one Windows PC with an 8GB NVIDIA card.
 It turns stored voices, characters and sounds plus a written story into a finished 1080p video, with a hardware monitor and an emergency stop.
 
-**Status:** the pilot pipeline works from the command line (`stages/`). The studio app (`studio/`) is being built on top of it.
+**Status:** the studio app (`studio/`) makes a video from a written story, with narration, off-screen lines and lip-sync. The first full trial is next. `stages/` holds the older command-line pilot.
 
 ## Needs
 
