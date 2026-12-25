@@ -230,3 +230,28 @@ def test_sound_choice_deletes_the_rest(web, tmp_path):
         tone(home / f"option_{n}.flac", n)
     assert web.post(f"/api/sounds/{s['id']}/choose", json={"option": 2}).json()["seconds"] == 2
     assert sorted(f.name for f in home.iterdir()) == ["item.json", "sound.flac"]
+
+
+def png(path, size="300x500"):
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=red:s={size}", "-frames:v", "1", str(path)], check=True)
+    return path.read_bytes()
+
+
+def test_character_from_picture_to_choice(web, tmp_path):
+    from studio.jobs import sheet
+    body = {"look": "studio", "description": "red coat"}
+    assert web.post("/api/characters", json=body).status_code == 409  # permission first
+    c = web.post("/api/characters", json={**body, "permission": True}).json()
+    url = f"/api/characters/{c['id']}"
+    assert web.post(url + "/picture", content=b"#EXTM3U\nhttp://example.com/a.ts").status_code == 409
+    assert web.post(url + "/picture", content=png(tmp_path / "a.jpg", "3000x4000")).json()["pictures"] == 1
+    assert len(sheet.plan({"id": c["id"]})) == 12
+    home = store.folder("characters", c["id"])
+    for n in (1, 2, 3):
+        for v in sheet.SHEET:
+            png(home / f"sheet{n}_{v}.png", "20x20")
+    assert web.post(url + "/choose", json={"sheet": 2, "name": "Kai"}).status_code == 409  # needs a description
+    ok = web.post(url + "/choose", json={"sheet": 2, "name": "Kai", "description": "red coat"})
+    assert ok.json()["picked"] == 2
+    assert sorted(f.name for f in home.iterdir()) == ["back.png", "face.png", "front.png", "item.json", "side.png"]
+    assert len(sheet.plan({"id": c["id"]})) == 4

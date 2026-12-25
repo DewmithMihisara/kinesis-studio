@@ -30,11 +30,21 @@ def seconds(path) -> float:
         raise Problem("That file has no sound the studio can read.") from None
 
 
+def picture(source, dest: Path, most=1536):
+    """Decode an uploaded image into a clean PNG without its hidden details, such as the place it was taken."""
+    try:
+        ffmpeg("-protocol_whitelist", "file", "-i", source, "-map", "0:v:0", "-map_metadata", "-1", "-frames:v", "1", "-vf",
+               f"scale='min({most},iw)':'min({most},ih)':force_original_aspect_ratio=decrease,format=rgb24", dest)
+    except RuntimeError:
+        dest.unlink(missing_ok=True)
+        raise Problem("That file is not a picture the studio can read.") from None
+
+
 def convert(source, dest: Path, filters, *extra):
     """Decode anything FFmpeg knows into a clean file. The name and type of an upload are never trusted."""
     tmp = dest.with_name("part_" + dest.name)
     try:
-        ffmpeg("-i", source, "-map", "0:a:0", "-map_metadata", "-1", "-af", filters, *extra, tmp)
+        ffmpeg("-protocol_whitelist", "file", "-i", source, "-map", "0:a:0", "-map_metadata", "-1", "-af", filters, *extra, tmp)
     except RuntimeError:
         tmp.unlink(missing_ok=True)
         raise Problem("That file has no sound the studio can read.") from None

@@ -1,0 +1,80 @@
+"""Draws character sheets from the uploaded images, and the remaining views once a sheet is chosen."""
+from lib import comfy, graphs
+from lib import process as P
+from studio import store
+
+SHEETS = 3
+FULL, FACE = (832, 1216), (1024, 1024)
+SHEET = {
+    "front": ("symmetrical front view like a character turnaround sheet, body and head squared straight at the camera, "
+              "arms relaxed at the sides, full body head to toe", FULL),
+    "side": ("strict side profile view facing left, arms relaxed at the sides, full body head to toe", FULL),
+    "back": ("straight back view, facing away from the camera, face not visible, full body head to toe", FULL),
+    "face": ("close-up head and shoulders portrait facing the camera, calm neutral expression, mouth closed", FACE),
+}
+REST = {
+    "three_quarter": ("three-quarter view, body turned slightly to one side, relaxed standing pose, full body head to toe", FULL),
+    "happy": ("close-up head and shoulders portrait facing the camera, warm genuine smile, bright eyes", FACE),
+    "worried": ("close-up head and shoulders portrait facing the camera, worried expression, eyebrows raised and drawn "
+                "together, lips slightly parted", FACE),
+    "determined": ("close-up head and shoulders portrait facing the camera, determined expression, lowered eyebrows, firm "
+                   "closed mouth, focused eyes", FACE),
+}
+
+
+def title(params):
+    c = store.get("characters", params["id"])
+    return f"Character sheets: {c.get('name') or 'new character'}" if not c.get("picked") else f"Extra views: {c['name']}"
+
+
+def _todo(c):
+    """(file, view, sheet number or None) for every picture still missing."""
+    home = store.folder("characters", c["id"])
+    if c.get("picked"):
+        return [(home / f"{v}.png", v, None) for v in REST if not (home / f"{v}.png").exists()]
+    return [(home / f"sheet{n}_{v}.png", v, n) for n in range(1, SHEETS + 1) for v in SHEET
+            if not (home / f"sheet{n}_{v}.png").exists()]
+
+
+def plan(params):
+    return [["image", 1]] * len(_todo(store.get("characters", params["id"])))
+
+
+def prompt(c, view, redraw):
+    what = {**SHEET, **REST}[view][0]
+    style = P.read_json(P.ROOT / "config" / "style.json")["style"] if c["look"] == "studio" else \
+        "exactly the same drawing style, line work and colouring as the reference image"
+    about = f": {c['description']}" if c.get("description") else ""
+    keep = ("Redraw the person or creature in the reference images as an original animated film character"
+            if redraw else "Keep exactly the same character as in the reference images")
+    return (f"{what[0].upper()}{what[1:]}. {keep}{about}. The same face, hairstyle, outfit and colours. "
+            f"Illustrated character art, not a photograph: {style}. One single character, plain light grey studio background, "
+            "no text.")
+
+
+def run(params, ctx):
+    c = store.get("characters", params["id"])
+    home, todo = store.folder("characters", c["id"]), _todo(c)
+    sources = sorted(home.glob("source_*.png"))
+    views = list({**SHEET, **REST})
+    comfy.start()
+    for i, (dest, view, sheet) in enumerate(todo, 1):
+        label = view.replace("_", " ").capitalize()
+        ctx.at(i, len(todo), f"Sheet {sheet}: {label}" if sheet else label)
+        if sheet and view == "front":
+            refs = sources[:3]
+        elif sheet:  # later views follow this sheet's own front view, so each sheet agrees with itself
+            refs = [home / f"sheet{sheet}_front.png", *sources[:1]]
+        else:
+            refs = [home / "front.png", home / "face.png"]
+        names = [comfy.put(r, f"{c['id']}_{r.name}") for r in refs]
+        with ctx.unit("image"):
+            r = comfy.run(graphs.klein(prompt(c, view, view == "front" and c["look"] == "studio"),
+                                       c["seed"] + (sheet or 0) * 100 + views.index(view), *SHEET.get(view, REST.get(view))[1],
+                                       refs=names))
+            comfy.take(r["files"], dest)
+    comfy.free()
+    if c.get("picked"):
+        c = store.get("characters", params["id"])
+        c["ready"] = True
+        store.save("characters", c)

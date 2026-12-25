@@ -1,4 +1,4 @@
-"""Web routes for the voice and sound libraries."""
+"""Web routes for the voice, sound and character libraries."""
 import random
 import tempfile
 from pathlib import Path
@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, Request
 from fastapi.concurrency import run_in_threadpool
 
 from studio import audio, store
+from studio.jobs import sheet
 from studio.store import Problem
 
 api = APIRouter(prefix="/api")
@@ -55,11 +56,15 @@ def items(kind: str):
     if kind not in store.KINDS:
         raise Problem("Unknown kind of item")
     return [{**i, "used_by": store.used_by(kind, i["id"]), "bytes": store.size(store.folder(kind, i["id"])),
-             **({} if i.get("ready") else {"options": options(kind, i["id"])})} for i in store.all_items(kind)]
+             **({} if i.get("ready") else {"options": options(kind, i)})} for i in store.all_items(kind)]
 
 
-def options(kind, item_id):
-    return sorted(int(f.stem[7:]) for f in store.folder(kind, item_id).glob("option_*.flac"))
+def options(kind, item):
+    """What a draft has to choose from so far."""
+    home = store.folder(kind, item["id"])
+    if kind == "characters":
+        return {n: [v for v in sheet.SHEET if (home / f"sheet{n}_{v}.png").exists()] for n in range(1, sheet.SHEETS + 1)}
+    return sorted(int(f.stem[7:]) for f in home.glob("option_*.flac"))
 
 
 @api.delete("/items/{kind}/{item_id}")
@@ -189,3 +194,78 @@ def edit_sound(item_id: str, body: dict = Body(...)):
     item = free("sounds", item_id)
     item.update(name=text(body.get("name"), 80), tags=tags(body.get("tags")), group=group(body.get("group", item["group"])))
     return store.save("sounds", item)
+
+
+# --- characters ---------------------------------------------------------------
+
+@api.post("/characters")
+def new_character(body: dict = Body(...)):
+    """A draft. Pictures are added one by one, then the sheet job draws the options."""
+    if body.get("permission") is not True:
+        raise Problem("Confirm that you made these pictures, or have permission to use them.")
+    look = body.get("look")
+    if look not in ("studio", "keep"):
+        raise Problem("Choose a look.")
+    return store.create("characters", name="", description=" ".join(str(body.get("description") or "").split())[:600],
+                        look=look, voice=None, ready=False, picked=None, pictures=0, seed=random.randrange(10 ** 8))
+
+
+@api.post("/characters/{item_id}/picture")
+async def add_picture(item_id: str, request: Request):
+    free("characters", item_id)
+    source = await upload(request, 40 * 1024 * 1024)
+    return await run_in_threadpool(save_picture, item_id, source)
+
+
+def save_picture(item_id, source):
+    try:
+        c = free("characters", item_id)
+        if c["picked"] or c["pictures"] >= 3:
+            raise Problem("A character can start from up to 3 pictures.")
+        audio.picture(source, store.folder("characters", item_id) / f"source_{c['pictures'] + 1}.png")
+        c["pictures"] += 1
+        return store.save("characters", c)
+    finally:
+        source.unlink(missing_ok=True)
+
+
+@api.post("/characters/{item_id}/again")
+def more_sheets(item_id: str, body: dict = Body(...)):
+    c = free("characters", item_id)
+    if c["picked"]:
+        raise Problem("A sheet is already chosen for this character.")
+    for f in store.folder("characters", item_id).glob("sheet*.png"):
+        store.remove(f)
+    c.update(description=" ".join(str(body.get("description") or "").split())[:600], seed=random.randrange(10 ** 8))
+    return store.save("characters", c)
+
+
+def details(c, body):
+    c["name"] = text(body.get("name"), 60)
+    c["description"] = " ".join(str(body.get("description") or "").split())[:600]
+    if not c["description"]:
+        raise Problem("Describe the hair, clothes and colours in a sentence. It keeps the character the same in every shot.")
+    c["voice"] = store.get("voices", body.get("voice"))["id"] if body.get("voice") else None
+
+
+@api.post("/characters/{item_id}/choose")
+def choose_sheet(item_id: str, body: dict = Body(...)):
+    c = free("characters", item_id)
+    home, n = store.folder("characters", item_id), int(number(body.get("sheet"), 1, sheet.SHEETS))
+    if c["picked"] or not all((home / f"sheet{n}_{v}.png").exists() for v in sheet.SHEET):
+        raise Problem("That sheet is not complete.")
+    details(c, body)
+    for v in sheet.SHEET:
+        (home / f"sheet{n}_{v}.png").replace(home / f"{v}.png")
+    c["picked"] = n
+    store.save("characters", c)
+    for f in [*home.glob("sheet*.png"), *home.glob("source_*.png")]:
+        store.remove(f)
+    return c
+
+
+@api.patch("/characters/{item_id}")
+def edit_character(item_id: str, body: dict = Body(...)):
+    c = free("characters", item_id)
+    details(c, body)
+    return store.save("characters", c)
