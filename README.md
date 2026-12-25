@@ -1,0 +1,26 @@
+# Kinesis Studio
+
+A personal animation studio that runs entirely on one Windows PC with an 8GB NVIDIA card.
+It turns stored voices, characters and sounds plus a written story into a finished 1080p video, with a hardware monitor and an emergency stop.
+
+**Status:** the pilot pipeline works from the command line (`stages/`, `dashboard/`). The full studio app is being built.
+
+## Needs
+
+- Windows 11, NVIDIA card with 8GB, 32GB RAM and a 32GB page file, about 80GB of free disk space
+- Git, [uv](https://docs.astral.sh/uv/), and FFmpeg 8 with the `whisper` filter
+
+## Setup
+
+1. `uv sync`
+2. In Git Bash, run `. scripts/env.sh` so that every download stays in this folder.
+3. Install ComfyUI in `tools/ComfyUI` with its environment in `tools/comfy-env`. Add ComfyUI-GGUF, VideoHelperSuite, KJNodes and ComfyUI-MMAudio to its `custom_nodes` folder.
+4. Install Chatterbox in `tools/voice-env` (Python 3.11).
+5. `uv run python scripts/download_models.py <group>` for each group in `config/models.json`.
+6. Start `start_dashboard.bat` and open http://127.0.0.1:8500.
+
+Tests: `uv run pytest`
+
+## Licences of the models
+
+FLUX.2 Klein 9B and MMAudio are for non-commercial use only. Only clone a voice that is yours or that you have permission to use.

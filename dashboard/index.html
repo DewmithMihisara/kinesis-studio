@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Studio monitor</title>
+<style>
+:root{--bg:#15171a;--panel:#1e2125;--line:#343940;--text:#eceef0;--dim:#a4abb3;--ok:#69c08a;--warn:#f0b541;--danger:#ff6f61;--a:#6fb1f2;--b:#e79a4f;--c:#b79af0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0 0 12px;font-weight:600}
+#overall{flex:1;min-width:220px}
+button{font:inherit;color:var(--text);background:var(--panel);border:1px solid #59616b;border-radius:6px;padding:9px 15px;cursor:pointer}
+button:hover:not(:disabled){background:#2a2e34}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+#cut{background:#c62f24;border-color:#c62f24;color:#fff;font-weight:700;font-size:18px;padding:13px 34px}
+#cut:hover{background:#a8241a}
+main{max-width:1180px;margin:auto;padding:20px 24px 40px;display:grid;gap:20px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px}
+#notice{border-width:2px}#notice p{margin:4px 0 12px}#notice[data-l=danger]{border-color:var(--danger)}#notice[data-l=warn]{border-color:var(--warn)}#notice[data-l=ok]{border-color:var(--ok)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.row{display:grid;grid-template-columns:120px 1fr 150px 62px;gap:12px;align-items:center;padding:6px 0;font-variant-numeric:tabular-nums}
+.row span:nth-child(1){color:var(--dim)}.row span:nth-child(3){text-align:right}
+.bar{height:8px;background:#30353b;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+[data-l=warn] .bar i{background:var(--warn)}[data-l=danger] .bar i{background:var(--danger)}
+.tag{font-size:13px;color:var(--ok)}[data-l=warn] .tag,.tag[data-l=warn]{color:var(--warn);font-weight:600}[data-l=danger] .tag,.tag[data-l=danger]{color:var(--danger);font-weight:700}
+svg{width:100%;height:170px;display:block}.key{display:flex;gap:20px;color:var(--dim);font-size:13px;margin-top:8px;flex-wrap:wrap}.key b{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle}
+pre{margin:12px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 Consolas,monospace;color:var(--dim);min-height:90px}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}label{display:flex;gap:8px;align-items:center;cursor:pointer}
+[hidden]{display:none!important}
+@media(max-width:860px){.cols{grid-template-columns:1fr}.row{grid-template-columns:92px 1fr 118px 56px;gap:8px}main,header{padding-left:14px;padding-right:14px}#cut{width:100%}}
+</style>
+<header>
+  <h1>Studio monitor</h1>
+  <div id="overall" class="tag" role="status">Connecting…</div>
+  <button id="after">Stop after this shot</button>
+  <button id="cut">CUTOFF</button>
+</header>
+<main>
+  <section id="notice" role="alert" hidden><h2></h2><p></p><button id="resume">Resume</button></section>
+  <div class="cols">
+    <section><h2 id="gpuName">Graphics card</h2><div id="gpu"></div></section>
+    <section><h2>PC</h2><div id="pc"></div></section>
+  </div>
+  <section><h2>Last 10 minutes</h2>
+    <svg id="chart" viewBox="0 0 600 170" preserveAspectRatio="none" role="img" aria-label="Temperature, VRAM and RAM over the last 10 minutes"></svg>
+    <div class="key"><span><b style="background:var(--a)"></b>GPU temperature (°C)</span><span><b style="background:var(--b)"></b>VRAM (%)</span><span><b style="background:var(--c)"></b>RAM (%)</span><span>Scale 0 to 100</span></div>
+  </section>
+  <section><h2>Current job</h2><div id="job"></div><pre id="log"></pre>
+    <div class="acts"><button id="test">Run practice job</button>
+    <label><input type="checkbox" id="auto"> Automatic cutoff</label><span id="limits" style="color:var(--dim)"></span></div>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id), WORD={ok:'OK',warn:'Watch',danger:'Danger'};
+const f=(v,d=0)=>v==null?'n/a':v.toFixed(d);
+let hist=[], missed=0, first=true, sentError='';
+function rows(el,list){el.innerHTML=list.map(([n,p,v,l])=>`<div class="row" data-l="${l||'ok'}"><span>${n}</span>${p==null?'<div></div>':`<div class="bar"><i style="width:${Math.min(100,p)}%"></i></div>`}<span>${v}</span><span class="tag">${l?WORD[l]:''}</span></div>`).join('')}
+async function post(url){sentError='';try{const r=await fetch(url,{method:'POST',headers:{'X-Studio':'1'}});if(!r.ok)sentError=(await r.json()).detail}catch{sentError='The dashboard did not respond, so that button press was not received.'}tick(true)}
+$('cut').onclick=()=>{$('cut').textContent='Stopping…';post('/api/cutoff')};
+$('after').onclick=()=>post('/api/stop-after-shot?on='+($('after').dataset.on!=='1'));
+$('resume').onclick=()=>post('/api/resume');
+$('test').onclick=()=>post('/api/test-job');
+$('auto').onchange=e=>post('/api/auto?on='+e.target.checked);
+function notice(l,h,p,resume){const n=$('notice');n.hidden=!h;if(!h)return;n.dataset.l=l;const H=n.querySelector('h2'),T=n.querySelector('p');if(H.textContent!==h)H.textContent=h;if(T.textContent!==p)T.textContent=p;$('resume').hidden=!resume}
+function chart(){const t=Date.now()/1000,line=(k,c)=>{let d='',pen=false;for(const h of hist){if(h[k]==null){pen=false;continue}const x=600-(t-h.at),y=165-h[k]*1.6;if(x<0)continue;d+=(pen?'L':'M')+x.toFixed(1)+' '+y.toFixed(1);pen=true}return `<path d="${d}" fill="none" stroke="var(--${c})" stroke-width="2" vector-effect="non-scaling-stroke"/>`};
+$('chart').innerHTML=[0,50,100].map(v=>`<path d="M0 ${165-v*1.6}H600" stroke="var(--line)" vector-effect="non-scaling-stroke"/>`).join('')+line('temp','a')+line('vram','b')+line('ram','c')}
+async function tick(once){
+  try{
+    const r=await fetch('/api/status?history='+first,{signal:AbortSignal.timeout(4000)}),s=await r.json(),n=s.now;
+    if(n.at){missed=0;draw(s,n)}
+  }catch{if(++missed>2){$('overall').textContent='Disconnected: these readings are old';$('overall').dataset.l='danger';notice('danger','Dashboard is not responding','Cutoff will not work from this page. Close and reopen start_dashboard.bat. Running jobs stop at their next check.',false)}}
+  if(!once)setTimeout(tick,1000)
+}
+function draw(s,n){
+  if(first){hist=s.history;first=false}
+  const g=n.gpu,L=n.levels,stale=L.gpu_lost!=='ok';
+  if(!hist.length||hist[hist.length-1].at<n.at)hist.push({at:n.at,temp:g&&!stale?g.temp:null,vram:g&&!stale?100*g.vram_used/g.vram_total:null,ram:100*n.ram_used/n.ram_total});
+  hist=hist.slice(-600);chart();
+  const old=Date.now()/1000-n.at>5, lv=old?'danger':n.overall;
+  $('overall').textContent=old?'Monitoring has stalled: these readings are old':{ok:'All readings OK',warn:'Watch: a reading is high',danger:'Danger: a reading is past its limit'}[lv];$('overall').dataset.l=lv;
+  if(g&&!stale){$('gpuName').textContent=g.name;rows($('gpu'),[['Temperature',g.temp,g.temp+' °C',L.gpu_temp],['VRAM',100*g.vram_used/g.vram_total,f(g.vram_used,1)+' / '+f(g.vram_total,1)+' GB',L.vram],['Load',g.load,f(g.load)+'%'],['Power',null,g.power==null?'Not reported':f(g.power)+' W'],['Fan',g.fan,f(g.fan)+'%']])}
+  else rows($('gpu'),[['Readings',null,'Lost for '+f(n.gpu_age)+' s',L.gpu_lost]]);
+  rows($('pc'),[['RAM',100*n.ram_used/n.ram_total,f(n.ram_used,1)+' / '+f(n.ram_total,1)+' GB'],['RAM + page file',100*n.commit_used/n.commit_total,f(n.commit_used,1)+' / '+f(n.commit_total,1)+' GB',L.commit],['CPU load',n.cpu,f(n.cpu)+'%'],['CPU temp',null,'Not available'],...Object.entries(n.disks).map(([d,v])=>['Disk '+d[0]+':',null,f(v)+' GB free',L['disk '+d]])]);
+  const j=s.job,run=s.running.length>0,c=s.cutoff;
+  $('job').textContent=run&&j.state==='running'?`${j.name}: ${j.stage}, shot ${j.shot??'–'}${j.shots?' of '+j.shots:''}, step ${j.step??'–'}${j.steps?' of '+j.steps:''}, running for ${Math.floor((Date.now()/1000-j.started)/60)} min ${Math.floor((Date.now()/1000-j.started)%60)} s`:run?'Running: '+s.running.join(', '):'Nothing is running.';
+  $('log').textContent=s.log.join('\n');
+  $('cut').textContent=c.phase==='stopping'?'Stopping…':'CUTOFF';
+  $('after').disabled=!run;$('after').dataset.on=s.stop_after_shot?'1':'0';$('after').textContent=s.stop_after_shot?'Will stop after this shot (undo)':'Stop after this shot';
+  $('test').disabled=run||!!s.blocked;$('auto').checked=s.limits.auto_cutoff;
+  $('limits').textContent=s.limits.auto_cutoff?`Stops at ${s.limits.gpu_temp_c.cutoff} °C, ${s.limits.commit_percent.cutoff}% memory, or ${s.limits.disk_free_gb.cutoff} GB disk`:'Off: only the button will stop a job';
+  const m=(a,b)=>a==null||b==null?'n/a':`${f(a,1)} to ${f(b,1)} GB`;
+  if(sentError)notice('danger','That did not work',sentError,!!s.blocked&&s.can_resume);
+  else if(c.phase==='stopping')notice('warn','Stopping…',c.reason,false);
+  else if(c.phase==='failed')notice('danger','Some of it is still running',c.still_running.join(', ')+'. Press CUTOFF again, or end it in Task Manager.',false);
+  else if(s.blocked)notice('ok','Stopped safely',s.blocked.reason+'.'+(c.after?` Took ${c.seconds} s. RAM ${m(c.before.ram,c.after.ram)}, VRAM ${m(c.before.vram,c.after.vram)}.`:'')+' Finished shots are kept. Nothing starts until you resume.',s.can_resume);
+  else if(j.state==='paused'&&!run)notice('ok','Paused','Stopped after the last shot, as you asked.',s.can_resume);
+  else notice('','');
+}
+tick();
+</script>
+</html>

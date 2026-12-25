@@ -1,0 +1,17 @@
+# Tools, models and environments
+.venv/
+tools/
+__pycache__/
+.pytest_cache/
+.github/modernize/
+
+# Run state
+run/
+
+# Private media and work: never in Git
+assets/
+episodes/
+library/
+stories/
+work/
+videos/

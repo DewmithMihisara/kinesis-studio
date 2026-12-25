@@ -1,0 +1,106 @@
+"""ComfyUI workflows, built in code so prompts, seeds and sizes come from the manifest."""
+
+WAN_NEGATIVE = ("photorealistic, live action, blurry, low quality, jpeg artifacts, text, subtitles, watermark, "
+                "deformed, extra limbs, fused fingers, extra fingers, morphing face, static, flicker")
+
+
+def _n(class_type, **inputs):
+    return {"class_type": class_type, "inputs": inputs}
+
+
+def klein(prompt, seed, width=1024, height=1024, refs=(), steps=4, prefix="studio/image"):
+    """FLUX.2 Klein. refs are image names already in ComfyUI's input folder."""
+    g = {
+        "unet": _n("UnetLoaderGGUF", unet_name="flux-2-klein-9b-Q4_K_M.gguf"),
+        "clip": _n("CLIPLoaderGGUF", clip_name="Qwen3-8B-Q4_K_M.gguf", type="flux2"),
+        "vae": _n("VAELoader", vae_name="flux2-vae.safetensors"),
+        "pos": _n("CLIPTextEncode", clip=["clip", 0], text=prompt),
+        "neg": _n("ConditioningZeroOut", conditioning=["pos", 0]),
+        "latent": _n("EmptyFlux2LatentImage", width=width, height=height, batch_size=1),
+        "sigmas": _n("Flux2Scheduler", steps=steps, width=width, height=height),
+        "sampler": _n("KSamplerSelect", sampler_name="euler"),
+        "noise": _n("RandomNoise", noise_seed=seed),
+    }
+    pos, neg = ["pos", 0], ["neg", 0]
+    for i, ref in enumerate(refs):
+        g[f"img{i}"] = _n("LoadImage", image=ref)
+        g[f"scale{i}"] = _n("ImageScaleToTotalPixels", image=[f"img{i}", 0], upscale_method="lanczos",
+                            megapixels=1.0, resolution_steps=16)
+        g[f"enc{i}"] = _n("VAEEncode", pixels=[f"scale{i}", 0], vae=["vae", 0])
+        g[f"rp{i}"] = _n("ReferenceLatent", conditioning=pos, latent=[f"enc{i}", 0])
+        g[f"rn{i}"] = _n("ReferenceLatent", conditioning=neg, latent=[f"enc{i}", 0])
+        pos, neg = [f"rp{i}", 0], [f"rn{i}", 0]
+    g["guider"] = _n("CFGGuider", model=["unet", 0], positive=pos, negative=neg, cfg=1.0)
+    g["sample"] = _n("SamplerCustomAdvanced", noise=["noise", 0], guider=["guider", 0], sampler=["sampler", 0],
+                     sigmas=["sigmas", 0], latent_image=["latent", 0])
+    g["decode"] = _n("VAEDecode", samples=["sample", 0], vae=["vae", 0])
+    g["save"] = _n("SaveImage", images=["decode", 0], filename_prefix=prefix)
+    return g
+
+
+def wan_i2v(image, prompt, seed, frames=81, width=832, height=480, steps=4, shift=5.0, prefix="studio/clip"):
+    """Wan 2.2 image-to-video: the high-noise model does the first half, the low-noise model the rest."""
+    if (frames - 1) % 4:
+        raise ValueError("Wan needs 4n+1 frames")
+    g = {
+        "clip": _n("CLIPLoaderGGUF", clip_name="umt5-xxl-encoder-Q5_K_M.gguf", type="wan"),
+        "pos": _n("CLIPTextEncode", clip=["clip", 0], text=prompt),
+        "neg": _n("CLIPTextEncode", clip=["clip", 0], text=WAN_NEGATIVE),
+        "vae": _n("VAELoader", vae_name="Wan2.1_VAE.safetensors"),
+        "img": _n("LoadImage", image=image),
+        "i2v": _n("WanImageToVideo", positive=["pos", 0], negative=["neg", 0], vae=["vae", 0], width=width,
+                  height=height, length=frames, batch_size=1, start_image=["img", 0]),
+    }
+    latent, half = ["i2v", 2], steps // 2
+    for name, first in (("High", True), ("Low", False)):
+        k = name.lower()
+        g[f"{k}_unet"] = _n("UnetLoaderGGUF", unet_name=f"Wan2.2-I2V-A14B-{name}Noise-Q4_K_S.gguf")
+        g[f"{k}_lora"] = _n("LoraLoaderModelOnly", model=[f"{k}_unet", 0], strength_model=1.0,
+                            lora_name=f"wan2.2_i2v_A14b_{k}_noise_lora_rank64_lightx2v_4step_1022.safetensors")
+        g[f"{k}_shift"] = _n("ModelSamplingSD3", model=[f"{k}_lora", 0], shift=shift)
+        g[f"{k}_sample"] = _n("KSamplerAdvanced", model=[f"{k}_shift", 0], positive=["i2v", 0], negative=["i2v", 1],
+                              latent_image=latent, add_noise="enable" if first else "disable", noise_seed=seed,
+                              steps=steps, cfg=1.0, sampler_name="euler", scheduler="simple",
+                              start_at_step=0 if first else half, end_at_step=half if first else steps,
+                              return_with_leftover_noise="enable" if first else "disable")
+        latent = [f"{k}_sample", 0]
+    g["decode"] = _n("VAEDecode", samples=latent, vae=["vae", 0])
+    g["save"] = _n("VHS_VideoCombine", images=["decode", 0], frame_rate=16, loop_count=0, filename_prefix=prefix,
+                   format="video/h264-mp4", pix_fmt="yuv420p", crf=14, save_metadata=False, trim_to_audio=False,
+                   pingpong=False, save_output=True)
+    return g
+
+
+def finish(clip, prefix="studio/finish"):
+    """832x480 at 16 fps to 1920x1080 at 24 fps: add in-between frames, then upscale, then trim to 16:9."""
+    return {
+        "load": _n("VHS_LoadVideo", video=clip, force_rate=0, custom_width=0, custom_height=0, frame_load_cap=0,
+                   skip_first_frames=0, select_every_nth=1),
+        "rife": _n("FrameInterpolationModelLoader", model_name="rife_v4.26.safetensors"),
+        "between": _n("FrameInterpolate", interp_model=["rife", 0], images=["load", 0], multiplier=3),  # 48 fps
+        "fps24": _n("VHS_SelectEveryNthImage", images=["between", 0], select_every_nth=2, skip_first_images=0),
+        "esr": _n("UpscaleModelLoader", model_name="realesr-animevideov3.pth"),
+        "up": _n("ImageUpscaleWithModel", upscale_model=["esr", 0], image=["fps24", 0]),
+        "size": _n("ImageScale", image=["up", 0], upscale_method="lanczos", width=1920, height=1108, crop="disabled"),
+        "crop": _n("ImageCrop", image=["size", 0], width=1920, height=1080, x=0, y=14),
+        "save": _n("VHS_VideoCombine", images=["crop", 0], frame_rate=24, loop_count=0, filename_prefix=prefix,
+                   format="video/h264-mp4", pix_fmt="yuv420p", crf=10, save_metadata=False, trim_to_audio=False,
+                   pingpong=False, save_output=True),
+    }
+
+
+def foley(clip, prompt, seed, duration, prefix="studio/sfx"):
+    """MMAudio sound effects. The clip must be 25 fps: the node counts frames instead of reading the frame rate."""
+    return {
+        "load": _n("VHS_LoadVideo", video=clip, force_rate=0, custom_width=0, custom_height=0, frame_load_cap=0,
+                   skip_first_frames=0, select_every_nth=1),
+        "model": _n("MMAudioModelLoader", mmaudio_model="mmaudio_large_44k_v2_fp16.safetensors", base_precision="fp16"),
+        "features": _n("MMAudioFeatureUtilsLoader", vae_model="mmaudio_vae_44k_fp16.safetensors",
+                       synchformer_model="mmaudio_synchformer_fp16.safetensors",
+                       clip_model="apple_DFN5B-CLIP-ViT-H-14-384_fp16.safetensors", mode="44k", precision="fp16"),
+        "sample": _n("MMAudioSampler", mmaudio_model=["model", 0], feature_utils=["features", 0], images=["load", 0],
+                     duration=duration, steps=25, cfg=4.5, seed=seed, prompt=prompt,
+                     negative_prompt="speech, voice, singing, music, melody, distortion", mask_away_clip=False,
+                     force_offload=True),
+        "save": _n("SaveAudio", audio=["sample", 0], filename_prefix=prefix),
+    }
