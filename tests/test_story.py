@@ -189,3 +189,14 @@ def test_an_unfinished_character_is_reported_and_does_not_break_the_page(story):
     store.save("characters", {**c, "ready": False})
     page = stories.view(story)
     assert page["problems"] and page["shots"][0]["stages"]["picture"]["options"] == []
+
+
+def test_steady_keeps_the_length_and_covers_the_first_frames(tmp_path):
+    raw, dest = tmp_path / "raw.mp4", tmp_path / "out.mp4"
+    audio.ffmpeg("-f", "lavfi", "-i", "color=red:s=64x64:r=25:d=0.2,format=yuv420p", "-f", "lavfi", "-i", "color=blue:s=64x64:r=25:d=0.8,format=yuv420p",
+                 "-filter_complex", "[0][1]concat=n=2", raw)
+    clips.steady(raw, dest)
+    assert probe(dest, "r_frame_rate,nb_read_frames", "v:0") == "25/1,25"
+    first = subprocess.run(["ffmpeg", "-v", "error", "-i", str(dest), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                           capture_output=True).stdout[:3]
+    assert first[2] > 200 and first[0] < 40

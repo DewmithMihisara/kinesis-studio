@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import comfy, graphs
 from lib import process as P
+from studio.jobs.clips import TALK_ARGS, steady
 from stages.voice import MODELS, PYTHON, TRIM, heard, seconds
 
 OUT = P.ROOT / "work" / "lipsync_test"
@@ -64,7 +65,7 @@ def prepare():
 
 def render(which):
     # Locked memory off, and every helper model is let go after use: the lip-sync part and the video model barely fit together.
-    comfy.start(["--disable-pinned-memory", "--cache-none"])
+    comfy.start(TALK_ARGS)
     voice, driver = OUT / f"{which}.wav", OUT / f"{which}.driver.wav"
     length = LEAD + seconds(voice) + 0.4
     # The picture is driven by the same audio, with the same lead-in, that goes into the finished file.
@@ -75,8 +76,9 @@ def render(which):
     frames = math.ceil(length * graphs.TALK_FPS)
     r = comfy.run(graphs.lipsync("lipsync_test.png", "lipsync_test.wav", PROMPT, 501, frames, prefix="studio/lipsync_test"))
     clip = next(f for f in r["files"] if f.suffix == ".mp4")
-    dest = OUT / f"{which}.mp4"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(clip), "-i", str(driver), "-map", "0:v", "-map", "1:a",
+    dest, fixed = OUT / f"{which}.mp4", OUT / f"{which}.fixed.mp4"
+    steady(clip, fixed)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(fixed), "-i", str(driver), "-map", "0:v", "-map", "1:a",
                     "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(dest)], check=True)
     line = {"which": which, "frames": frames, "windows": graphs.talk_windows(frames),
             **{k: r[k] for k in ("seconds", "peak", "marks")}}

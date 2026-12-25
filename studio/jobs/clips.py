@@ -6,6 +6,11 @@ from studio.film import LEAD
 from studio.jobs.lines import ready
 
 
+# Lip-sync needs two large models side by side. With locked memory on, ComfyUI crashes here.
+TALK_ARGS = ["--disable-pinned-memory", "--cache-none"]
+FLASH = 5  # the first frames of a lip-sync clip have wrong colours
+
+
 def title(params):
     return f"Samples: {store.get('stories', params['id'])['title']}"
 
@@ -28,8 +33,13 @@ def plan(params):
 
 def run(params, ctx):
     film, todo = _todo(params)
-    comfy.start()
+    lighter = False
     for i, (shot, n) in enumerate(todo, 1):
+        if shot["speech"] == "on" and not lighter:
+            comfy.stop()
+            lighter = True
+        args = TALK_ARGS if lighter else []
+        comfy.start(args)
         ctx.at(i, len(todo), f"Shot {film.shots.index(shot) + 1}")
         film.drop_stale(shot, "clip")
         still = comfy.put(film.picked(shot, "picture"), f"{shot['id']}.png")
@@ -44,13 +54,28 @@ def run(params, ctx):
         else:
             graph = graphs.wan_i2v(still, prompt, seed, frames)
         with ctx.unit(*_unit(film, shot)):
-            r = attempt(graph)
-            dest = comfy.take(r["files"], film.path(shot, "clip", n), ".mp4")
+            r = attempt(graph, args)
+            dest = film.path(shot, "clip", n)
+            if lighter:
+                raw = comfy.take(r["files"], dest.with_name("raw.mp4"), ".mp4")
+                steady(raw, dest)
+                raw.unlink()
+            else:
+                comfy.take(r["files"], dest, ".mp4")
             manifest.mark(dest, film.key(shot, "clip", n))
-    comfy.free()
+    if lighter:
+        comfy.stop()  # other jobs use the normal settings
+    else:
+        comfy.free()
 
 
-def attempt(graph):
+def steady(raw, dest):
+    """Hold the first good frame over the wrong-coloured ones. The length and the mouth timing do not change."""
+    audio.ffmpeg("-i", raw, "-an", "-vf", f"trim=start_frame={FLASH},setpts=PTS-STARTPTS,tpad=start={FLASH}:start_mode=clone",
+                 "-c:v", "libx264", "-preset", "slow", "-crf", "12", "-pix_fmt", "yuv420p", dest)
+
+
+def attempt(graph, args):
     """Two more tries with a fresh ComfyUI. Quality is never lowered to make a clip fit."""
     for left in (1, 0):
         try:
@@ -59,5 +84,5 @@ def attempt(graph):
             P.check()
             P.log(f"{e} Trying again with a fresh ComfyUI")
             comfy.stop()
-            comfy.start()
+            comfy.start(args)
     return comfy.run(graph)
