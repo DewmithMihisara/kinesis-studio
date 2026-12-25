@@ -2,7 +2,7 @@ import { h, icon, btn, api, act, ask, head, section, field, play, run, estimate,
 import { progressPanel, onStatus } from '../live.js';
 
 const STEPS = [
-  { id: 'voice', name: 'Voices', job: 'lines', what: 'Two takes of every line. The take you approve sets the length of the shot.', edit: 'Spoken line', field: 'text' },
+  { id: 'voice', name: 'Voices', job: 'lines', what: 'Two takes of every line. The take you approve sets the length of the shot.', edit: 'Line / Voiceover', field: 'text' },
   { id: 'picture', name: 'Pictures', job: 'pictures', what: 'Four opening pictures for each shot. The clip starts from the one you approve.', edit: 'What we see', field: 'see' },
   { id: 'clip', name: 'Samples', job: 'clips', what: 'A small moving version of each shot. The final video uses these exact clips, enlarged.', edit: 'What moves', field: 'move' },
   { id: 'sound', name: 'Sounds', job: 'effects', what: 'Library sounds are placed for you. Shots with a described sound get 3 options.', edit: 'Sound to make', field: 'make_sound' },

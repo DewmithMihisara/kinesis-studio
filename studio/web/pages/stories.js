@@ -1,7 +1,7 @@
 import { h, icon, btn, api, act, ask, head, section, field, seg, sheet, play, clock, bytes, toast, fill, many } from '../kit.js';
 
 const FRAMING = [['wide', 'Wide, whole place'], ['medium', 'Medium, waist up'], ['close', 'Close-up, face'], ['side', 'From the side'], ['behind', 'From behind']];
-const SPEECH = [['none', 'No one'], ['narrator', 'Narrator'], ['off', 'A character off screen'], ['on', 'A character on screen, lip-sync']];
+const SPEECH = [['none', 'No one, silent shot'], ['narrator', 'Narrator (voiceover)'], ['off', 'Character, off screen'], ['on', 'Character, lip-sync']];
 const newId = () => [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(16).padStart(2, '0')).join('');
 const newShot = like => ({ id: newId(), see: '', move: '', framing: 'medium', characters: like?.characters || [], speech: 'none', speaker: null, text: '', seconds: 3, sounds: [], make_sound: '', make_gain: 0 });
 
@@ -116,8 +116,8 @@ async function builder(view, id) {
     const count = h('small', { class: 'muted num', 'aria-live': 'polite' });
     const say = () => {
       const len = s.text.length / data.limits.letters;
-      count.textContent = !s.text ? 'The length appears as you type.' : over(s) ? `About ${len.toFixed(1)} seconds. The limit here is ${limit(s).toFixed(1)}, so shorten it or split it into two shots.` : `About ${len.toFixed(1)} of ${limit(s).toFixed(1)} seconds.`;
-      count.style.color = over(s) ? 'var(--warn)' : ''; split.hidden = !over(s);
+      count.textContent = !s.text ? 'Leave this empty for a silent shot. The length appears as you type.' : s.speech === 'none' ? 'This line will not be heard. Choose who speaks.' : over(s) ? `About ${len.toFixed(1)} seconds. The limit here is ${limit(s).toFixed(1)}, so shorten it or split it into two shots.` : `About ${len.toFixed(1)} of ${limit(s).toFixed(1)} seconds.`;
+      count.style.color = over(s) || s.text && s.speech === 'none' ? 'var(--warn)' : ''; split.hidden = !over(s);
     };
     const split = btn('Split into two shots', () => {
       // Cut at the end of a sentence or a comma near the middle; otherwise at the nearest space.
@@ -127,28 +127,38 @@ async function builder(view, id) {
       const second = { ...structuredClone(s), id: newId(), text: s.text.slice(p).trim(), sounds: [], make_sound: '' };
       s.text = s.text.slice(0, p).trim(); sc.shots.splice(i + 1, 0, second); changed(); draw();
     }, { ic: 'copy' });
-    fill(mid, notes, h('div', { class: 'frame' }, pic ? h('img', { src: `/media/work/${pic.file}?v=${pic.at}`, alt: s.see }) : h('p', {}, s.see || 'The picture appears here once you have approved one in the generator.')),
+    // Typing the first words gives the line to the narrator; clearing them makes the shot silent again.
+    let empty = !s.text, given = false;
+    const typed = () => {
+      if (empty && s.text && s.speech === 'none') { s.speech = 'narrator'; given = true; drawWho(); drawRight(); }
+      else if (!s.text && given && s.speech === 'narrator') { s.speech = 'none'; given = false; drawWho(); drawRight(); }
+      empty = !s.text; say(); drawLeft();
+    };
+    const who = h('div', { class: 'cols2' });
+    const drawWho = () => {
+      const can = s.speech === 'on' ? ready.filter(c => s.characters.includes(c.id)) : ready;
+      fill(who, field('Who speaks', choose(SPEECH, s.speech, v => { s.speech = v; if (v === 'on') s.speaker = s.characters.includes(s.speaker) ? s.speaker : s.characters[0] || null; draw(); })),
+        (s.speech === 'on' || s.speech === 'off') && field('Character', choose([[null, 'Choose a character'], ...can.map(c => [c.id, c.name])], s.speaker, v => { s.speaker = v; }), s.speech === 'on' && !can.length ? 'Put the character in the picture first, on the right.' : null),
+        s.speech === 'on' && s.framing !== 'close' && s.framing !== 'medium' && h('small', { style: 'color:var(--warn)' }, 'Lip-sync works best in a close-up or medium shot.'));
+      say();
+    };
+    fill(mid, notes, h('div', { class: 'frame' + (pic ? '' : ' blank') }, pic ? h('img', { src: `/media/work/${pic.file}?v=${pic.at}`, alt: s.see }) : h('p', {}, s.see || 'The picture appears here once you have approved one in the generator.')),
       field('What we see', input(s, 'see', { maxLength: 600, placeholder: 'The courier stands at a red door, holding a small parcel', after: () => drawLeft() }, 'textarea')),
       field('What moves', input(s, 'move', { maxLength: 400, placeholder: 'They look up at the window, their scarf moves in the wind', rows: 2 }, 'textarea')),
-      s.speech !== 'none' && h('div', { class: 'field' }, field('Spoken line', input(s, 'text', { maxLength: 400, rows: 2, after: say }, 'textarea')), count, h('div', {}, split)));
-    say();
+      h('div', { class: 'panel voiceover' }, field('Line / Voiceover', input(s, 'text', { maxLength: 400, rows: 2, placeholder: 'What is said in this shot', after: typed }, 'textarea')), count, h('div', {}, split), who));
 
     const slot = n => field(n ? 'Second character' : 'Character in the picture', choose([[null, 'No one'], ...ready.filter(c => c.id !== s.characters[1 - n]).map(c => [c.id, c.name])], s.characters[n], v => {
       const c = [...s.characters]; v ? c[n] = v : c.splice(n, 1); s.characters = c.filter(Boolean); if (s.speech === 'on' && !s.characters.includes(s.speaker)) s.speaker = s.characters[0] || null; draw();
     }));
-    const who = s.speech === 'on' ? ready.filter(c => s.characters.includes(c.id)) : ready;
-    const speech = h('div', { class: 'sub' }, field('Who speaks', choose(SPEECH, s.speech, v => { s.speech = v; if (v === 'on') s.speaker = s.characters.includes(s.speaker) ? s.speaker : s.characters[0] || null; draw(); })),
-      (s.speech === 'on' || s.speech === 'off') && field('Character', choose([[null, 'Choose a character'], ...who.map(c => [c.id, c.name])], s.speaker, v => { s.speaker = v; }), s.speech === 'on' && !who.length ? 'Put the character in the picture first.' : null),
-      s.speech === 'on' && s.framing !== 'close' && s.framing !== 'medium' && h('small', { style: 'color:var(--warn)' }, 'Lip-sync works best in a close-up or medium shot.'),
-      s.speech === 'none' && lengthField(s));
     const effects = ok.filter(x => x.group === 'effect');
-    fill(right, h('div', { class: 'sub' }, field('Framing', choose(FRAMING, s.framing, v => { s.framing = v; draw(); })), slot(0), s.characters.length > 0 && slot(1)), speech,
+    const drawRight = () => fill(right, h('div', { class: 'sub' }, field('Framing', choose(FRAMING, s.framing, v => { s.framing = v; draw(); })), slot(0), s.characters.length > 0 && slot(1)), s.speech === 'none' && h('div', { class: 'sub' }, lengthField(s)),
       h('div', { class: 'sub' }, h('h3', {}, 'Sound effects'), s.sounds.map((e, k) => { const it = ok.find(x => x.id === e.sound);
         return h('div', { class: 'tile' }, h('div', { class: 'row nowrap' }, h('b', { class: 'cut grow' }, it?.name ?? 'Missing sound'), btn('', () => { s.sounds.splice(k, 1); changed(); drawShot(); }, { ic: 'x', kind: 'ghost square', 'aria-label': 'Remove sound' })),
           field('Starts after (seconds)', h('input', { class: 'input', type: 'number', min: 0, max: 8, step: 0.1, value: e.at, oninput: x => { e.at = +x.target.value || 0; changed(); } })), slider(e, 'gain')); }),
       s.sounds.length < 6 && h('select', { 'aria-label': 'Add a sound from the library', onchange: e => { s.sounds.push({ sound: e.target.value, at: 0, gain: 0 }); changed(); drawShot(); } }, h('option', { value: '' }, effects.length ? 'Add from the library…' : 'No effects in the library yet'), effects.map(x => h('option', { value: x.id }, x.name))),
       field('Or describe a new sound', input(s, 'make_sound', { maxLength: 300, rows: 2, placeholder: 'footsteps on wet stone' }, 'textarea'), 'The generator makes 3 options that follow the movement.')),
       order(sc.shots, i, 'shot', 'The text of this shot is deleted.'));
+    drawWho(); drawRight();
   }
   const lengthField = s => { const out = h('small', { class: 'muted num' }, s.seconds.toFixed(1) + ' s');
     return field('Length', h('div', { class: 'row nowrap' }, h('input', { type: 'range', min: 1.5, max: 5, step: 0.5, value: s.seconds, oninput: e => { s.seconds = +e.target.value; out.textContent = s.seconds.toFixed(1) + ' s'; drawLeft(); changed(); } }), out)); };
