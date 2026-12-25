@@ -3,6 +3,7 @@
 State lives in small files under run/ so the dashboard and the orchestrator can be
 separate processes, and either one can hang without disabling the other.
 """
+import ctypes
 import json
 import os
 import subprocess
@@ -46,6 +47,32 @@ def read_json(path: Path, default=None):
         except (PermissionError, json.JSONDecodeError):
             time.sleep(0.02)
     return default
+
+
+def tie_children() -> bool:
+    """Windows ends everything this process starts when this process ends, even if its window is closed or it crashes."""
+    if os.name != "nt":
+        return False
+    from ctypes import wintypes as w
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("process_time", w.LARGE_INTEGER), ("job_time", w.LARGE_INTEGER), ("flags", w.DWORD),
+                    ("min_set", ctypes.c_size_t), ("max_set", ctypes.c_size_t), ("active", w.DWORD),
+                    ("affinity", ctypes.c_size_t), ("priority", w.DWORD), ("scheduling", w.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("basic", Basic), ("io", ctypes.c_ulonglong * 6), ("process_memory", ctypes.c_size_t),
+                    ("job_memory", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = w.HANDLE
+    k.CreateJobObjectW.argtypes = [w.LPVOID, w.LPCWSTR]
+    k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
+    k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    job, info = k.CreateJobObjectW(None, None), Extended()
+    info.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    # The handle is never closed here. Windows closes it when this process ends, and that ends the rest.
+    return bool(job and k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+                and k.AssignProcessToJobObject(job, k.GetCurrentProcess()))
 
 
 # --- cutoff flags -----------------------------------------------------------

@@ -1,8 +1,11 @@
 """The studio app. Start with start_studio.bat, then open http://127.0.0.1:8500"""
 import os
 import shutil
+import socket
+import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 import uvicorn
@@ -160,10 +163,24 @@ def run_queue():
 
 
 def main():
+    page_url = f"http://127.0.0.1:{PORT}"
+    show = "--open" in sys.argv
+    with socket.socket() as s:
+        s.settimeout(1)
+        if s.connect_ex(("127.0.0.1", PORT)) == 0:
+            print(f"The studio is already running at {page_url}")
+            if show:
+                webbrowser.open(page_url)
+            return
+    if not P.tie_children():
+        P.log("Warning: programs started by the studio may stay open after it closes")
     if not store.root("voices").exists():
         store.create("voices", name="Studio narrator", builtin=True, exaggeration=0.45, cfg_weight=0.4, ready=False)
     monitor.start()
     threading.Thread(target=run_queue, daemon=True).start()
+    print(f"Kinesis Studio is running at {page_url}\nKeep this window open while you use it. To close the studio, press Ctrl+C here.")
+    if show:
+        threading.Timer(1.5, webbrowser.open, [page_url]).start()
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
 
 

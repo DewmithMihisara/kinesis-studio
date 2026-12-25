@@ -17,7 +17,9 @@ It turns stored voices, characters and sounds plus a written story into a finish
 3. Install ComfyUI in `tools/ComfyUI` with its environment in `tools/comfy-env`. Add ComfyUI-GGUF, VideoHelperSuite, KJNodes and ComfyUI-MMAudio to its `custom_nodes` folder.
 4. Install Chatterbox in `tools/voice-env` (Python 3.11).
 5. `uv run python scripts/download_models.py <group>` for each group in `config/models.json`.
-6. Start `start_studio.bat` and open http://127.0.0.1:8500.
+6. Run `start_studio.bat`. It opens http://127.0.0.1:8500 in the browser.
+
+To close the studio, press Ctrl+C in its window. Every model program it started ends with it. An unfinished job waits for **Resume** the next time.
 
 The app listens on this PC only. It stops every render by itself when the card or memory reaches the limits in `config/safety.json`.
 

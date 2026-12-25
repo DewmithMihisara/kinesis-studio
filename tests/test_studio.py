@@ -1,6 +1,8 @@
 import subprocess
+import sys
 import time
 
+import psutil
 import pytest
 
 from lib import process as P
@@ -268,3 +270,19 @@ def test_idle_comfyui_is_closed_only_when_nothing_uses_it(monkeypatch):
     q.quiet_since = time.time() - Q.IDLE_CLOSE - 1
     q._close_idle()
     assert closed == ["ComfyUI"]
+
+
+def test_children_end_when_the_studio_is_killed(tmp_path):
+    note = tmp_path / "child.txt"
+    code = ("import subprocess, sys, time, pathlib; from lib import process as P; assert P.tie_children(); "
+            "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], creationflags=P.NO_WINDOW); "
+            f"pathlib.Path({str(note)!r}).write_text(str(c.pid)); time.sleep(60)")
+    parent = subprocess.Popen([sys.executable, "-c", code], cwd=P.ROOT)
+    end = time.time() + 10
+    while time.time() < end and not (note.exists() and note.read_text()):
+        time.sleep(0.1)
+    child = psutil.Process(int(note.read_text()))
+    child.parent().kill()
+    child.wait(5)
+    assert not child.is_running()
+    parent.wait(5)
