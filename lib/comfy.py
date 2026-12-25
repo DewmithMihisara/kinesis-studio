@@ -1,6 +1,7 @@
 """Starts ComfyUI, runs workflows on it, and reports progress to the dashboard."""
 import json
 import os
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -15,6 +16,7 @@ from lib import process as P
 HOST = "127.0.0.1:8188"
 COMFY = P.ROOT / "tools" / "ComfyUI"
 PYTHON = P.ROOT / "tools" / "comfy-env" / "Scripts" / "python.exe"
+last_peak: dict = {}  # highest readings during the latest workflow
 
 
 class RenderError(RuntimeError):
@@ -69,12 +71,36 @@ def free() -> None:
     call("/free", {"unload_models": True, "free_memory": True})
 
 
-def _readings():
+def readings():
     try:
-        with urllib.request.urlopen("http://127.0.0.1:8500/api/status", timeout=2) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('STUDIO_PORT', 8500)}/api/status", timeout=2) as r:
             return json.load(r)["now"]
     except (OSError, ValueError, KeyError):
         return None
+
+
+def put(path, name=None) -> str:
+    """Copy a file into ComfyUI's input folder. Returns the name to use in a workflow."""
+    dest = COMFY / "input" / "studio" / (name or Path(path).name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(path, dest)
+    return f"studio/{dest.name}"
+
+
+def take(files, dest: Path, suffix=None) -> Path:
+    """Move a finished output to its real place, in one step so a half-written file is never seen."""
+    source = next(f for f in files if suffix is None or f.suffix == suffix)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".part")
+    shutil.copy(source, tmp)
+    os.replace(tmp, dest)
+    return dest
+
+
+def tidy() -> None:
+    """Delete the copies ComfyUI keeps in its own input and output folders."""
+    for side in ("input", "output"):
+        shutil.rmtree(COMFY / side / "studio", ignore_errors=True)
 
 
 def run(graph: dict, timeout: float = 3600) -> dict:
@@ -84,6 +110,7 @@ def run(graph: dict, timeout: float = 3600) -> dict:
     ws = websocket.create_connection(f"ws://{HOST}/ws?clientId={client}", timeout=1)
     peak = {"vram": 0, "ram": 0, "commit": 0, "temp": 0}
     marks, node, started, sampled = [], None, time.time(), 0
+    last_peak.clear()
     try:
         pid = call("/prompt", {"prompt": graph, "client_id": client})["prompt_id"]
         while True:
@@ -92,11 +119,12 @@ def run(graph: dict, timeout: float = 3600) -> dict:
                 call("/interrupt", {})
                 raise RenderError(f"Gave up after {timeout:.0f} seconds")
             if time.time() - sampled >= 1:
-                sampled, now = time.time(), _readings()
+                sampled, now = time.time(), readings()
                 if now and now.get("gpu"):
                     for key, value in (("vram", now["gpu"]["vram_used"]), ("ram", now["ram_used"]),
                                        ("commit", now["commit_used"]), ("temp", now["gpu"]["temp"])):
                         peak[key] = round(max(peak[key], value), 1)
+                    last_peak.update(peak)
             try:
                 msg = ws.recv()
             except websocket.WebSocketTimeoutException:

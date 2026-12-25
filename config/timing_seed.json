@@ -1,0 +1,12 @@
+{
+  "units": {
+    "image": [{"size": 1, "seconds": 38}],
+    "clip": [{"size": 53, "seconds": 200}, {"size": 61, "seconds": 224}, {"size": 81, "seconds": 334}],
+    "upscale": [{"size": 60, "seconds": 30}],
+    "sound": [{"size": 1, "seconds": 8}],
+    "line": [{"size": 1, "seconds": 5}],
+    "practice": [{"size": 12, "seconds": 6}]
+  },
+  "start": {"voice": 25, "sheet": 30, "sound": 25, "pictures": 30, "clips": 30, "effects": 25, "final": 25, "practice": 1},
+  "memory_gb": {"voice": 8, "sheet": 18, "sound": 12, "pictures": 18, "clips": 32, "effects": 12, "final": 12, "practice": 1}
+}

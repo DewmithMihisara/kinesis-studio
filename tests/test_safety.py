@@ -6,8 +6,8 @@ import time
 import psutil
 import pytest
 
-from dashboard.cutoff import Cutoff
-from dashboard.monitor import Safety, read_memory
+from studio.cutoff import Cutoff
+from studio.monitor import Safety, read_memory
 from lib import process as P
 
 CFG = json.loads((P.ROOT / "config" / "safety.json").read_text())

@@ -13,6 +13,13 @@ from lib import process as P
 
 GB = 1024 ** 3
 RANK = {"ok": 0, "warn": 1, "danger": 2}
+ADVICE = {
+    "gpu_temp": "Let the card cool down, and check that air can flow through the PC.",
+    "commit": "Close other programs, such as browsers and games.",
+    "vram": "Close other programs that use the graphics card. This can fail a job but does not harm the hardware.",
+    "gpu_lost": "The graphics card is not answering. If this stays, restart the PC.",
+    "disk": "Free some space, for example with Cleanup on the System page.",
+}
 
 
 class _MemStatus(ctypes.Structure):
@@ -73,6 +80,7 @@ class Safety:
     def __init__(self, config: dict):
         self.config = config
         self.since: dict[str, float] = {}
+        self.notes: list[dict] = []  # what is wrong now, in words, with the seconds left before an automatic stop
 
     def _hold(self, key, bad, seconds, now):
         if not bad:
@@ -81,31 +89,40 @@ class Safety:
         return now - self.since.setdefault(key, now) >= seconds
 
     def evaluate(self, s: dict, now: float):
-        c, levels, trips = self.config, {}, []
+        c, levels, trips, notes = self.config, {}, [], []
+
+        def note(key, level, text, advice, hold=None):
+            if level != "ok":
+                left = None if hold is None or key not in self.since else max(0, hold - (now - self.since[key]))
+                notes.append({"key": key, "level": level, "text": text, "advice": ADVICE[advice], "stops_in": left})
 
         def high(key, value, limits, message):
             level = "danger" if value >= limits["cutoff"] else "warn" if value >= limits["warn"] else "ok"
             levels[key] = level
             if self._hold(key, level == "danger", limits.get("hold_seconds", 0), now):
                 trips.append(message)
+            note(key, level, message, key, limits.get("hold_seconds", 0))
 
         lost = s["gpu_age"]
         high("gpu_lost", lost, c["gpu_lost_seconds"], f"No graphics card readings for {lost:.0f} seconds")
         gpu = s.get("gpu")
         if gpu and levels["gpu_lost"] == "ok":
-            high("gpu_temp", gpu["temp"], c["gpu_temp_c"], f"Graphics card reached {gpu['temp']}°C")
+            high("gpu_temp", gpu["temp"], c["gpu_temp_c"], f"Graphics card is at {gpu['temp']}°C")
             pct = 100 * gpu["vram_used"] / gpu["vram_total"]
             levels["vram"] = "warn" if pct >= c["vram_percent"]["warn"] else "ok"
+            note("vram", levels["vram"], f"Graphics memory is {pct:.0f}% full", "vram")
         else:
             self.since.pop("gpu_temp", None)
         pct = 100 * s["commit_used"] / s["commit_total"]
-        high("commit", pct, c["commit_percent"], f"Memory (RAM + page file) reached {pct:.0f}%")
+        high("commit", pct, c["commit_percent"], f"Memory (RAM + page file) is {pct:.0f}% full")
         for disk, free in s["disks"].items():
             d = c["disk_free_gb"]
             level = "danger" if free <= d["cutoff"] else "warn" if free <= d["warn"] else "ok"
             levels[f"disk {disk}"] = level
             if self._hold(disk, level == "danger", d["hold_seconds"], now):
                 trips.append(f"Only {free:.1f} GB free on {disk}")
+            note(disk, level, f"Only {free:.1f} GB free on {disk}", "disk", d["hold_seconds"])
+        self.notes = sorted(notes, key=lambda n: -RANK[n["level"]])
         return levels, trips
 
 
@@ -149,6 +166,7 @@ class Monitor:
             try:
                 s = self.sample()
                 s["levels"], trips = self.safety.evaluate(s, time.monotonic())
+                s["notes"] = self.safety.notes
                 s["overall"] = max(s["levels"].values(), key=RANK.get)
                 s["at"] = time.time()
                 self.latest = s

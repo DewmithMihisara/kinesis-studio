@@ -3,7 +3,7 @@
 A personal animation studio that runs entirely on one Windows PC with an 8GB NVIDIA card.
 It turns stored voices, characters and sounds plus a written story into a finished 1080p video, with a hardware monitor and an emergency stop.
 
-**Status:** the pilot pipeline works from the command line (`stages/`, `dashboard/`). The full studio app is being built.
+**Status:** the pilot pipeline works from the command line (`stages/`). The studio app (`studio/`) is being built on top of it.
 
 ## Needs
 
@@ -17,7 +17,9 @@ It turns stored voices, characters and sounds plus a written story into a finish
 3. Install ComfyUI in `tools/ComfyUI` with its environment in `tools/comfy-env`. Add ComfyUI-GGUF, VideoHelperSuite, KJNodes and ComfyUI-MMAudio to its `custom_nodes` folder.
 4. Install Chatterbox in `tools/voice-env` (Python 3.11).
 5. `uv run python scripts/download_models.py <group>` for each group in `config/models.json`.
-6. Start `start_dashboard.bat` and open http://127.0.0.1:8500.
+6. Start `start_studio.bat` and open http://127.0.0.1:8500.
+
+The app listens on this PC only. It stops every render by itself when the card or memory reaches the limits in `config/safety.json`.
 
 Tests: `uv run pytest`
 

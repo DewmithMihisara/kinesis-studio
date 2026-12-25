@@ -94,7 +94,7 @@ def check() -> None:
     if flag:
         raise Blocked(f"Stopped: {flag['reason']}")
     if not dashboard_alive():
-        raise Blocked("The dashboard is not running, so nothing is guarding this job. Run start_dashboard.bat first.")
+        raise Blocked("The studio app is not running, so nothing is guarding this job. Run start_studio.bat first.")
 
 
 # --- job status and log -----------------------------------------------------
