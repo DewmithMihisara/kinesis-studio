@@ -255,3 +255,16 @@ def test_character_from_picture_to_choice(web, tmp_path):
     assert ok.json()["picked"] == 2
     assert sorted(f.name for f in home.iterdir()) == ["back.png", "face.png", "front.png", "item.json", "side.png"]
     assert len(sheet.plan({"id": c["id"]})) == 4
+
+
+def test_idle_comfyui_is_closed_only_when_nothing_uses_it(monkeypatch):
+    q, closed, names = queue(), [], ["ComfyUI", "Studio job"]
+    monkeypatch.setattr(P, "registered", lambda: [(n, n) for n in names])
+    monkeypatch.setattr(P, "kill_tree", closed.append)
+    q.quiet_since = time.time() - Q.IDLE_CLOSE - 1
+    q._close_idle()
+    assert closed == []
+    names.remove("Studio job")
+    q.quiet_since = time.time() - Q.IDLE_CLOSE - 1
+    q._close_idle()
+    assert closed == ["ComfyUI"]

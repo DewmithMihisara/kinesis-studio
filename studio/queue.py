@@ -190,6 +190,8 @@ class Queue:
         self._save()
 
     def _close_idle(self):
+        if any(name != "ComfyUI" for _, name in P.registered()):  # a script outside the queue is using it
+            self.quiet_since = time.time()
         if time.time() - self.quiet_since > IDLE_CLOSE:
             for proc, name in P.registered():
                 if name == "ComfyUI":
