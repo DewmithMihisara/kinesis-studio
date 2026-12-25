@@ -1,4 +1,4 @@
-import { h, icon, btn, api, act, ask, head, section, field, play, run, estimate, clock, bytes, toast, whileOpen } from '../kit.js';
+import { h, icon, btn, api, act, ask, head, section, field, play, run, estimate, clock, bytes, toast, whileOpen, many } from '../kit.js';
 import { progressPanel, onStatus } from '../live.js';
 
 const STEPS = [
@@ -15,7 +15,7 @@ export default async function generator(view, id, step) { return id ? studio(vie
 async function pick(view) {
   const all = await api('stories');
   view.append(head('clapperboard', 'Generator'), h('div', { class: 'page' }, progressPanel(), section('Choose a story', 'You approve every step before the final video is made.', null, all.length
-    ? h('div', { class: 'list' }, all.map(s => h('div', {}, h('div', { class: 'grow' }, h('b', {}, s.title), h('p', { class: 'small muted num' }, `${s.shots} shots, about ${clock(s.seconds)}`)), s.problems ? [h('span', { class: 'badge warn' }, `${s.problems} to finish`), h('a', { class: 'btn', href: '#stories/' + s.id }, 'Finish writing')] : h('a', { class: 'btn primary', href: '#generator/' + s.id }, 'Open'))))
+    ? h('div', { class: 'list' }, all.map(s => h('div', {}, h('div', { class: 'grow' }, h('b', {}, s.title), h('p', { class: 'small muted num' }, `${many(s.shots, 'shot')}, about ${clock(s.seconds)}`)), s.problems ? [h('span', { class: 'badge warn' }, `${s.problems} to finish`), h('a', { class: 'btn', href: '#stories/' + s.id }, 'Finish writing')] : h('a', { class: 'btn primary', href: '#generator/' + s.id }, 'Open'))))
     : h('div', { class: 'empty' }, h('b', {}, 'No stories yet'), h('a', { class: 'btn', href: '#stories' }, 'Write a story')))));
 }
 
@@ -68,7 +68,7 @@ async function studio(view, id, first) {
       return h('div', { class: 'opt' + (st.pick === o.n ? ' picked' : '') }, body, h('div', { class: 'row' }, h('b', { class: 'grow' }, step.id === 'voice' ? 'Take ' + o.n : 'Option ' + o.n), pickBtn(o)));
     };
     stage.replaceChildren(h('div', {}, h('h2', {}, 'Shot ' + s.number), h('p', { class: 'muted' }, step.id === 'voice' ? `${s.speaker ?? 'No speaker'}: “${s.text}”` : s[step.field] || s.see)),
-      st.options.length ? h('div', { class: 'opts' + (step.id === 'clip' ? ' one' : '') }, st.options.map(card)) : h('div', { class: 'empty' }, h('b', {}, 'Nothing made yet'), h('p', { class: 'muted' }, waiting(s) || 'Press Generate on the right.')));
+      st.options.length ? h('div', { class: 'opts' + (step.id === 'clip' ? ' one' : '') }, st.options.map(card)) : h('div', { class: 'empty' }, h('b', {}, 'Nothing made yet'), h('p', { class: 'muted' }, film.problems.length ? 'Finish the story first.' : waiting(s) || 'Press Generate on the right.')));
   }
   // What this one shot still needs from an earlier step.
   const waiting = s => { const i = STEPS.indexOf(step), miss = STEPS.slice(0, i).find(x => s.stages[x.id].needed && !s.stages[x.id].approved && !(step.id === 'picture')); return miss && `Approve this shot in ${miss.name} first.`; };
@@ -93,7 +93,7 @@ async function studio(view, id, first) {
 
   function drawRight() {
     const s = shot(), st = s?.stages[step.id], parts = [h('div', { class: 'sub' }, h('h3', {}, step.name), h('p', { class: 'muted' }, step.what))];
-    if (film.problems.length) parts.push(h('div', { class: 'sub' }, h('p', { style: 'color:var(--warn)' }, `The story has ${film.problems.length} ${film.problems.length === 1 ? 'thing' : 'things'} to finish first: ${film.problems[0].text}`), h('a', { class: 'btn', href: '#stories/' + id }, icon('pencil'), 'Open story')));
+    if (film.problems.length) parts.push(h('div', { class: 'sub' }, h('p', { style: 'color:var(--warn)' }, `The story has ${many(film.problems.length, 'thing')} to finish first: ${film.problems[0].text}`), h('a', { class: 'btn', href: '#stories/' + id }, icon('pencil'), 'Open story')));
     else if (step.id === 'final') { const b = before(); parts.push(b ? h('div', { class: 'sub' }, h('p', { style: 'color:var(--warn)' }, `Approve every shot in ${b.name} first.`), btn('Go to ' + b.name, () => go(b))) : film.final?.current ? null : generate(film.final ? 'Render again' : 'Render final video')); }
     else {
       const open = need().some(x => !x.stages[step.id].approved && x.stages[step.id].options.length < x.stages[step.id].wanted && !waiting(x)), held = need().filter(waiting);
@@ -129,7 +129,7 @@ async function studio(view, id, first) {
   async function accept() {
     const c = await api(`film/${id}/cleanup`);
     if (!await ask({ title: 'Accept this video?', ok: `Accept and delete ${bytes(c.bytes)}`, danger: true, body: h('div', { style: 'display:grid;gap:12px' }, h('p', { class: 'muted' }, `The finished video (${bytes(c.final)}), the written story and your libraries stay. These are deleted for good:`),
-      h('div', { class: 'list' }, c.rows.map(r => h('div', {}, h('span', { class: 'grow' }, r.name), h('span', { class: 'muted num' }, `${r.files} files, ${bytes(r.bytes)}`)))), h('p', { class: 'muted' }, 'To change this video later, its shots must be generated again.')) })) return;
+      h('div', { class: 'list' }, c.rows.map(r => h('div', {}, h('span', { class: 'grow' }, r.name), h('span', { class: 'muted num' }, `${many(r.files, 'file')}, ${bytes(r.bytes)}`)))), h('p', { class: 'muted' }, 'To change this video later, its shots must be generated again.')) })) return;
     const r = await api(`film/${id}/accept`, 'POST'); toast(`Saved to Videos. Freed ${bytes(r.freed)}.`); location.hash = 'videos';
   }
 

@@ -70,7 +70,8 @@ def check(story) -> list[dict]:
                 fix("describe what moves.")
             for c in s["characters"]:
                 if not people.get(c, {}).get("ready"):
-                    fix(f"{people.get(c, {}).get('name') or 'a character'} is missing or not finished.")
+                    fix(f"{people[c]['name']} still needs the extra views. Draw them on the Characters page." if c in people
+                        else "a character no longer exists.")
             if s["speech"] != "none":
                 if not s["text"]:
                     fix("write the line, or choose no speech.")

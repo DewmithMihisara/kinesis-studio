@@ -148,3 +148,7 @@ export function whileOpen(el, fn) {
   const go = () => { if (!el.isConnected) return removeEventListener('jobdone', go); fn(); };
   addEventListener('jobdone', go);
 }
+
+// Replaces what is inside an element, skipping empty parts.
+export const fill = (el, ...kids) => el.replaceChildren(...kids.flat(9).filter(k => k != null && k !== false));
+export const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;

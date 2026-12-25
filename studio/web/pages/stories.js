@@ -1,4 +1,4 @@
-import { h, icon, btn, api, act, ask, head, section, field, seg, sheet, play, clock, bytes, toast } from '../kit.js';
+import { h, icon, btn, api, act, ask, head, section, field, seg, sheet, play, clock, bytes, toast, fill, many } from '../kit.js';
 
 const FRAMING = [['wide', 'Wide, whole place'], ['medium', 'Medium, waist up'], ['close', 'Close-up, face'], ['side', 'From the side'], ['behind', 'From behind']];
 const SPEECH = [['none', 'No one'], ['narrator', 'Narrator'], ['off', 'A character off screen'], ['on', 'A character on screen, lip-sync']];
@@ -14,8 +14,8 @@ async function list(view) {
     grid.replaceChildren(...(all.length ? all.map(row) : [h('div', { class: 'empty' }, h('b', {}, 'No stories yet'), h('p', { class: 'muted' }, 'Write your first story, scene by scene.'))]));
   });
   const row = s => h('div', {}, h('div', { class: 'grow' }, h('b', {}, s.title),
-    h('p', { class: 'small muted num' }, `${s.shots} ${s.shots === 1 ? 'shot' : 'shots'}, about ${clock(s.seconds)}${s.work ? `, ${bytes(s.work)} of generated parts` : ''}`)),
-    s.problems ? h('span', { class: 'badge warn' }, `${s.problems} ${s.problems === 1 ? 'thing' : 'things'} to finish`) : h('span', { class: 'badge ok' }, 'Ready to generate'),
+    h('p', { class: 'small muted num' }, `${many(s.shots, 'shot')}, about ${clock(s.seconds)}${s.work ? `, ${bytes(s.work)} of generated parts` : ''}`)),
+    s.problems ? h('span', { class: 'badge warn' }, `${many(s.problems, 'thing')} to finish`) : h('span', { class: 'badge ok' }, 'Ready to generate'),
     h('a', { class: 'btn', href: '#stories/' + s.id }, icon('pencil'), 'Write'), h('a', { class: 'btn', href: '#generator/' + s.id }, icon('clapperboard'), 'Generate'),
     btn('Delete', act(async () => {
       if (!await ask({ title: `Delete ${s.title}?`, body: `This deletes the written story and its generated parts (${bytes(s.bytes)}). Finished videos stay. It cannot be undone.`, ok: 'Delete story', danger: true })) return;
@@ -69,7 +69,7 @@ async function builder(view, id) {
   const drawLeft = () => {
     let n = 0;
     const item = (kind, o, cls, ...kids) => h('button', { type: 'button', class: 'item ' + cls, 'aria-current': String(at.kind === kind && at.id === o?.id), onclick: () => go(kind, o?.id) }, kids);
-    left.replaceChildren(item('story', null, '', icon('book-open'), h('span', { class: 'cut' }, 'Story settings')),
+    fill(left, item('story', null, '', icon('book-open'), h('span', { class: 'cut' }, 'Story settings')),
       ...story.scenes.flatMap((sc, i) => [item('scene', sc, 'scene', h('span', { class: 'cut' }, `Scene ${i + 1}${sc.place ? ': ' + sc.place : ''}`), problems.some(p => p.scene === sc.id) && icon('triangle-alert')),
         ...sc.shots.map(s => item('shot', s, '', h('span', { class: 'num muted' }, ++n), h('span', { class: 'cut' }, s.see || 'Empty shot'), problems.some(p => p.shot === s.id) || over(s) ? h('span', { title: 'Something to finish', class: 'badge warn' }, '!') : h('small', { class: 'muted num' }, guess(s).toFixed(1) + ' s'))),
         h('button', { type: 'button', class: 'item muted', onclick: () => { const s = newShot(sc.shots.at(-1)); sc.shots.push(s); changed(); go('shot', s.id); } }, icon('plus'), 'Add shot')]),
@@ -86,21 +86,21 @@ async function builder(view, id) {
 
   function drawStory() {
     const total = shots().reduce((t, s) => t + guess(s), 0);
-    mid.replaceChildren(notes, field('Title', input(story, 'title', { maxLength: 100, required: true, after: () => { title.textContent = story.title; } })),
+    fill(mid, notes, field('Title', input(story, 'title', { maxLength: 100, required: true, after: () => { title.textContent = story.title; } })),
       field('Look of the pictures', input(story, 'look', { maxLength: 800, rows: 5 }, 'textarea'), 'Used for every picture. The studio look is filled in for you.'),
-      h('p', { class: 'muted num' }, `${story.scenes.length} scenes, ${shots().length} shots, about ${clock(total)} long.`));
-    right.replaceChildren(field('Narrator voice', choose([[null, 'Choose a voice'], ...voices.map(v => [v.id, v.name])], story.narrator, v => { story.narrator = v; })),
+      h('p', { class: 'muted num' }, `${many(story.scenes.length, 'scene')}, ${many(shots().length, 'shot')}, about ${clock(total)} long.`));
+    fill(right, field('Narrator voice', choose([[null, 'Choose a voice'], ...voices.map(v => [v.id, v.name])], story.narrator, v => { story.narrator = v; })),
       h('div', { class: 'field' }, h('span', {}, 'Movement'), seg([['twos', 'Stepped'], ['smooth', 'Smooth']], story.motion, v => { story.motion = v; changed(); }), h('small', { class: 'muted' }, 'Stepped holds each drawing for two frames, like hand-drawn animation.')));
   }
 
   function drawScene() {
     const sc = story.scenes.find(s => s.id === at.id), i = story.scenes.indexOf(sc);
     if (!sc) return go('story');
-    mid.replaceChildren(notes, field('Where are we?', input(sc, 'place', { maxLength: 200, placeholder: 'A narrow street in an old harbour town' })), field('Time of day and light', input(sc, 'time', { maxLength: 60, placeholder: 'early morning, soft light' })));
+    fill(mid, notes, field('Where are we?', input(sc, 'place', { maxLength: 200, placeholder: 'A narrow street in an old harbour town' })), field('Time of day and light', input(sc, 'time', { maxLength: 60, placeholder: 'early morning, soft light' })));
     const bg = ok.find(s => s.id === sc.background);
-    right.replaceChildren(h('div', { class: 'sub' }, field('Background sound', choose([[null, 'None'], ...ok.filter(s => s.group === 'background').map(s => [s.id, s.name])], sc.background, v => { sc.background = v; drawScene(); }), 'Plays under every shot of this scene.'),
+    fill(right, h('div', { class: 'sub' }, field('Background sound', choose([[null, 'None'], ...ok.filter(s => s.group === 'background').map(s => [s.id, s.name])], sc.background, v => { sc.background = v; drawScene(); }), 'Plays under every shot of this scene.'),
       bg && [slider(sc, 'background_gain'), h('div', {}, play(`/media/sounds/${bg.id}/sound.flac`, 'Listen', { loop: true }))]),
-    order(story.scenes, i, 'scene', `This also deletes its ${sc.shots.length} shots.`));
+    order(story.scenes, i, 'scene', `This also deletes its ${many(sc.shots.length, 'shot')}.`));
   }
 
   const order = (arr, i, what, note) => h('div', { class: 'sub' }, h('div', { class: 'row' }, btn('Move up', () => move(arr, i, -1), { disabled: !i, ic: 'chevron-up' }), btn('Move down', () => move(arr, i, 1), { disabled: i === arr.length - 1, ic: 'chevron-down' })),
@@ -127,7 +127,7 @@ async function builder(view, id) {
       const second = { ...structuredClone(s), id: newId(), text: s.text.slice(p).trim(), sounds: [], make_sound: '' };
       s.text = s.text.slice(0, p).trim(); sc.shots.splice(i + 1, 0, second); changed(); draw();
     }, { ic: 'copy' });
-    mid.replaceChildren(notes, h('div', { class: 'frame' }, pic ? h('img', { src: `/media/work/${pic.file}?v=${pic.at}`, alt: s.see }) : h('p', {}, s.see || 'The picture appears here once you have approved one in the generator.')),
+    fill(mid, notes, h('div', { class: 'frame' }, pic ? h('img', { src: `/media/work/${pic.file}?v=${pic.at}`, alt: s.see }) : h('p', {}, s.see || 'The picture appears here once you have approved one in the generator.')),
       field('What we see', input(s, 'see', { maxLength: 600, placeholder: 'The courier stands at a red door, holding a small parcel', after: () => drawLeft() }, 'textarea')),
       field('What moves', input(s, 'move', { maxLength: 400, placeholder: 'They look up at the window, their scarf moves in the wind', rows: 2 }, 'textarea')),
       s.speech !== 'none' && h('div', { class: 'field' }, field('Spoken line', input(s, 'text', { maxLength: 400, rows: 2, after: say }, 'textarea')), count, h('div', {}, split)));
@@ -142,7 +142,7 @@ async function builder(view, id) {
       s.speech === 'on' && s.framing !== 'close' && s.framing !== 'medium' && h('small', { style: 'color:var(--warn)' }, 'Lip-sync works best in a close-up or medium shot.'),
       s.speech === 'none' && lengthField(s));
     const effects = ok.filter(x => x.group === 'effect');
-    right.replaceChildren(h('div', { class: 'sub' }, field('Framing', choose(FRAMING, s.framing, v => { s.framing = v; draw(); })), slot(0), s.characters.length > 0 && slot(1)), speech,
+    fill(right, h('div', { class: 'sub' }, field('Framing', choose(FRAMING, s.framing, v => { s.framing = v; draw(); })), slot(0), s.characters.length > 0 && slot(1)), speech,
       h('div', { class: 'sub' }, h('h3', {}, 'Sound effects'), s.sounds.map((e, k) => { const it = ok.find(x => x.id === e.sound);
         return h('div', { class: 'tile' }, h('div', { class: 'row nowrap' }, h('b', { class: 'cut grow' }, it?.name ?? 'Missing sound'), btn('', () => { s.sounds.splice(k, 1); changed(); drawShot(); }, { ic: 'x', kind: 'ghost square', 'aria-label': 'Remove sound' })),
           field('Starts after (seconds)', h('input', { class: 'input', type: 'number', min: 0, max: 8, step: 0.1, value: e.at, oninput: x => { e.at = +x.target.value || 0; changed(); } })), slider(e, 'gain')); }),
@@ -156,7 +156,7 @@ async function builder(view, id) {
   const check = act(async () => {
     await save();
     if (!problems.length) return toast('The story is complete and ready to generate.');
-    const d = h('dialog', { onclose: () => d.remove() }, h('form', { method: 'dialog' }, h('h2', {}, `${problems.length} ${problems.length === 1 ? 'thing' : 'things'} to finish`),
+    const d = h('dialog', { onclose: () => d.remove() }, h('form', { method: 'dialog' }, h('h2', {}, `${many(problems.length, 'thing')} to finish`),
       h('div', { class: 'notes' }, problems.map(p => h('button', { type: 'button', onclick: () => { d.close(); p.shot ? go('shot', p.shot) : p.scene ? go('scene', p.scene) : go('story'); } }, p.text))), h('div', { class: 'row' }, h('button', { class: 'btn large' }, 'Close'))));
     document.body.append(d); d.showModal();
   });

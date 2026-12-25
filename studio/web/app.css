@@ -80,3 +80,4 @@ dialog.wide{width:min(1000px,calc(100vw - 32px))}
 .sub h3{font-weight:600}
 .notes{display:grid;gap:4px}.notes button{border:0;background:none;padding:4px 0;text-align:left;color:var(--warn);cursor:pointer}.notes button:hover{text-decoration:underline}
 @media(max-width:1250px){#app:has(.studio3){grid-template-columns:230px 1fr}.panes{grid-template-columns:200px minmax(0,1fr) 280px}.steps button{padding:4px 6px}.opts{grid-template-columns:1fr}#app:has(.studio3) .meters{grid-template-columns:1fr}}
+.row.nowrap>small{white-space:nowrap}
