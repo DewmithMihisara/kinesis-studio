@@ -90,20 +90,26 @@ def finish(clip, prefix="studio/finish"):
 
 
 def foley(clip, prompt, seed, duration, prefix="studio/sfx"):
-    """MMAudio sound effects. The clip must be 25 fps: the node counts frames instead of reading the frame rate."""
-    return {
-        "load": _n("VHS_LoadVideo", video=clip, force_rate=0, custom_width=0, custom_height=0, frame_load_cap=0,
-                   skip_first_frames=0, select_every_nth=1),
+    """MMAudio sound effects, matched to a clip, or from the description alone when clip is None.
+
+    The clip must be 25 fps: the node counts frames instead of reading the frame rate.
+    """
+    g = {
         "model": _n("MMAudioModelLoader", mmaudio_model="mmaudio_large_44k_v2_fp16.safetensors", base_precision="fp16"),
         "features": _n("MMAudioFeatureUtilsLoader", vae_model="mmaudio_vae_44k_fp16.safetensors",
                        synchformer_model="mmaudio_synchformer_fp16.safetensors",
                        clip_model="apple_DFN5B-CLIP-ViT-H-14-384_fp16.safetensors", mode="44k", precision="fp16"),
-        "sample": _n("MMAudioSampler", mmaudio_model=["model", 0], feature_utils=["features", 0], images=["load", 0],
+        "sample": _n("MMAudioSampler", mmaudio_model=["model", 0], feature_utils=["features", 0],
                      duration=duration, steps=25, cfg=4.5, seed=seed, prompt=prompt,
                      negative_prompt="speech, voice, singing, music, melody, distortion", mask_away_clip=False,
                      force_offload=True),
         "save": _n("SaveAudio", audio=["sample", 0], filename_prefix=prefix),
     }
+    if clip:
+        g["load"] = _n("VHS_LoadVideo", video=clip, force_rate=0, custom_width=0, custom_height=0, frame_load_cap=0,
+                       skip_first_frames=0, select_every_nth=1)
+        g["sample"]["inputs"]["images"] = ["load", 0]
+    return g
 
 
 TALK_FPS, TALK_WINDOW, TALK_OVERLAP = 25, 81, 9

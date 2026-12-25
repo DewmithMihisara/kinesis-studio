@@ -1,6 +1,7 @@
 """Runs one queued job in its own process: python -m studio.run <job id>. Started by the queue only."""
 import os
 import sys
+import threading
 import time
 import traceback
 from contextlib import contextmanager
@@ -41,14 +42,19 @@ class Context:
         self.spent += seconds
         timing.record_unit(kind, size, seconds)
         self.save(done=self.live["done"] + 1, unit_at=time.time())
-        self.peaks(comfy.last_peak)
         if P.stop_after_shot():
             P.set_stop_after_shot(False)
             raise Paused()
 
-    def peaks(self, new):
-        for k, v in (new or {}).items():
-            self.live["peak"][k] = max(v, self.live["peak"].get(k, 0))
+    def watch(self):
+        """Keep the highest readings of the whole job, for the page and for the next check before starting."""
+        while True:
+            now = comfy.readings()
+            if now and now.get("gpu"):
+                for key, value in (("vram", now["gpu"]["vram_used"]), ("ram", now["ram_used"]),
+                                   ("commit", now["commit_used"]), ("temp", now["gpu"]["temp"])):
+                    self.live["peak"][key] = round(max(value, self.live["peak"].get(key, 0)), 1)
+            time.sleep(1)
 
 
 def main(job_id):
@@ -57,6 +63,7 @@ def main(job_id):
     now = comfy.readings() or {}
     from studio.queue import studio_memory
     base = now["commit_used"] - studio_memory() if now else None
+    threading.Thread(target=ctx.watch, daemon=True).start()
     try:
         P.check()
         P.set_job(state="running", name=job["title"], started=time.time(), stage="starting", shot=None, shots=None,

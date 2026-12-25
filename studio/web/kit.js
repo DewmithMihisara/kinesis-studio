@@ -104,3 +104,47 @@ export function estimate(type, params) {
   }).catch(e => { el.textContent = e.message; });
   return el;
 }
+
+// One shared player, so starting a sound stops the one before.
+const player = new Audio();
+let playing = null;
+const settle = () => { if (playing) { playing.replaceChildren(icon('play'), playing.dataset.label); playing = null; } };
+player.onended = settle;
+export function play(url, label = 'Play', opts = {}) {
+  const b = btn(label, () => {
+    if (playing === b) { player.pause(); settle(); return; }
+    settle(); player.src = url; player.loop = !!opts.loop;
+    player.play().catch(() => { settle(); toast('That sound could not be played.'); });
+    playing = b; b.replaceChildren(icon('pause'), 'Stop');
+  }, { ic: 'play', kind: opts.kind || '' });
+  b.dataset.label = label;
+  return b;
+}
+export const hush = () => { player.pause(); settle(); };
+
+// A dialog with a form. save(form) does the work; its problems are shown inside the dialog.
+export function sheet({ title, body, ok = 'Save', save }) {
+  const err = h('p', { class: 'small', style: 'color:var(--bad)', role: 'alert', hidden: true });
+  const go = h('button', { class: 'btn large primary' }, ok);
+  const d = h('dialog', { onclose: () => { hush(); d.remove(); } }, h('form', {
+    onsubmit: async e => {
+      e.preventDefault(); go.disabled = true; go.textContent = 'Working…'; err.hidden = true;
+      try { await save(e.target); d.close(); } catch (x) { err.textContent = x.message; err.hidden = false; }
+      go.disabled = false; go.textContent = ok;
+    },
+  }, h('h2', {}, title), body, err, h('div', { class: 'row' }, btn('Cancel', () => d.close(), { kind: 'large' }), go)));
+  document.body.append(d); d.showModal();
+  return d;
+}
+
+export const remove = (kind, item, name, after) => act(async () => {
+  if (item.used_by?.length) { toast(`Still used by ${item.used_by.join(', ')}. Replace it there first.`); return; }
+  if (!await ask({ title: `Delete ${name}?`, body: `This frees ${bytes(item.bytes)} and cannot be undone.`, ok: 'Delete', danger: true })) return;
+  await api(`items/${kind}/${item.id}`, 'DELETE'); after();
+});
+
+// Keeps a page's list fresh when a job ends, for as long as the page is open.
+export function whileOpen(el, fn) {
+  const go = () => { if (!el.isConnected) return removeEventListener('jobdone', go); fn(); };
+  addEventListener('jobdone', go);
+}

@@ -1,4 +1,4 @@
-import { $, h, icon, head, toast } from './kit.js';
+import { $, h, icon, head, toast, hush } from './kit.js';
 import { begin } from './live.js';
 
 const PAGES = [
@@ -12,7 +12,7 @@ let turn = 0;
 async function show() {
   const [id, ...rest] = location.hash.slice(1).split('/'), page = PAGES.find(p => p[1] && p[0] === id);
   if (!page) { location.replace('#voices'); return; }
-  const mine = ++turn;
+  const mine = ++turn; hush();
   for (const a of $('nav').querySelectorAll('a')) a.id === 'nav-' + id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   document.title = page[1] + ' · Kinesis Studio';
   const view = h('div', { style: 'display:contents' });

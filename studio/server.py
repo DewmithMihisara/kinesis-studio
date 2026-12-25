@@ -10,8 +10,8 @@ from fastapi import Body, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from lib import process as P
+from studio import library, store, timing
 from studio import queue as Q
-from studio import store, timing
 from studio.cutoff import Cutoff
 from studio.monitor import Monitor
 from studio.store import Problem
@@ -35,7 +35,8 @@ def on_trip(reason):
 
 monitor = Monitor(on_trip)
 cutoff = Cutoff(memory_now, monitor.config["grace_seconds"])
-queue = Q.Queue(monitor, cutoff)
+queue = library.queue = Q.Queue(monitor, cutoff)
+app.include_router(library.api)
 
 
 @app.middleware("http")
@@ -158,6 +159,8 @@ def run_queue():
 
 
 def main():
+    if not store.root("voices").exists():
+        store.create("voices", name="Studio narrator", builtin=True, exaggeration=0.45, cfg_weight=0.4, ready=False)
     monitor.start()
     threading.Thread(target=run_queue, daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

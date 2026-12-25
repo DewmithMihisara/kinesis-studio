@@ -1,3 +1,4 @@
+import subprocess
 import time
 
 import pytest
@@ -174,3 +175,58 @@ def test_real_practice_job_runs_and_stop_is_kept(monkeypatch):
     assert q.jobs[0]["state"] == "paused", q.jobs[0]
     assert P.read_json(P.RUN / "practice_done.json") == 4
     assert timing._load()["units"]["practice"][0]["size"] == 12
+
+
+# --- libraries ---
+
+@pytest.fixture
+def web():
+    from fastapi.testclient import TestClient
+    from studio import server
+    server.queue.jobs.clear()
+    server.queue.monitor.latest = reading()
+    return TestClient(server.app, base_url=f"http://127.0.0.1:{server.PORT}", headers={"X-Studio": "1"})
+
+
+def tone(path, seconds, kind="sine=440"):
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"{kind}:duration={seconds}", str(path)], check=True)
+    return path.read_bytes()
+
+
+def test_web_protection(web):
+    assert web.post("/api/stop", headers={"X-Studio": ""}).status_code == 403
+    assert web.get("/api/items/voices", headers={"host": "evil.example"}).status_code == 403
+    assert web.get("/api/items/voices", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    for path in ("/web/../server.py", "/web/%2e%2e/server.py", "/web/..%5cserver.py", "/media/voices/..%2f..%2fx.png",
+                 "/media/lib/graphs.py"):
+        assert web.get(path).status_code in (403, 404, 409), path
+
+
+def test_voice_upload(web, tmp_path):
+    good = tone(tmp_path / "a.mp3", 8)
+    url = "/api/voices?name=Ana&permission="
+    assert web.post(url + "false", content=good).status_code == 409
+    v = web.post(url + "true", content=good).json()
+    assert 7 < v["seconds"] < 9 and not v["ready"]
+    assert web.get(f"/media/voices/{v['id']}/sample.wav").status_code == 200
+    assert "5" in web.post(url + "true", content=tone(tmp_path / "b.wav", 2)).json()["detail"]
+    assert web.post(url + "true", content=b"MZ not a sound").status_code == 409
+    assert web.post(url + "true", content=b"").status_code == 409
+    assert len(store.all_items("voices")) == 1 and len(list(store.root("voices").iterdir())) == 1  # nothing left behind
+    assert web.patch(f"/api/voices/{v['id']}", json={"exaggeration": 9}).json()["exaggeration"] == 1
+    assert web.delete(f"/api/items/voices/{v['id']}").json()["freed"] > 0
+
+
+def test_sound_upload_loops(web, tmp_path):
+    s = web.post("/api/sounds/upload?name=Hum&kind=background&tag=Low, low,night", content=tone(tmp_path / "a.wav", 10)).json()
+    assert s["loops"] and 8 < s["seconds"] < 9 and s["tags"] == ["low", "night"]
+    assert web.post("/api/sounds/upload?name=Hum&kind=other", content=b"x").status_code == 409
+
+
+def test_sound_choice_deletes_the_rest(web, tmp_path):
+    s = web.post("/api/sounds/describe", json={"prompt": "rain on a tin roof", "group": "effect"}).json()
+    home = store.folder("sounds", s["id"])
+    for n in (1, 2, 3):
+        tone(home / f"option_{n}.flac", n)
+    assert web.post(f"/api/sounds/{s['id']}/choose", json={"option": 2}).json()["seconds"] == 2
+    assert sorted(f.name for f in home.iterdir()) == ["item.json", "sound.flac"]

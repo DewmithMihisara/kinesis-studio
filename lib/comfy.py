@@ -16,7 +16,6 @@ from lib import process as P
 HOST = "127.0.0.1:8188"
 COMFY = P.ROOT / "tools" / "ComfyUI"
 PYTHON = P.ROOT / "tools" / "comfy-env" / "Scripts" / "python.exe"
-last_peak: dict = {}  # highest readings during the latest workflow
 
 
 class RenderError(RuntimeError):
@@ -110,7 +109,6 @@ def run(graph: dict, timeout: float = 3600) -> dict:
     ws = websocket.create_connection(f"ws://{HOST}/ws?clientId={client}", timeout=1)
     peak = {"vram": 0, "ram": 0, "commit": 0, "temp": 0}
     marks, node, started, sampled = [], None, time.time(), 0
-    last_peak.clear()
     try:
         pid = call("/prompt", {"prompt": graph, "client_id": client})["prompt_id"]
         while True:
@@ -124,7 +122,6 @@ def run(graph: dict, timeout: float = 3600) -> dict:
                     for key, value in (("vram", now["gpu"]["vram_used"]), ("ram", now["ram_used"]),
                                        ("commit", now["commit_used"]), ("temp", now["gpu"]["temp"])):
                         peak[key] = round(max(peak[key], value), 1)
-                    last_peak.update(peak)
             try:
                 msg = ws.recv()
             except websocket.WebSocketTimeoutException:
