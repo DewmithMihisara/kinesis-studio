@@ -34,8 +34,8 @@ def hot(t):
 def test_heat_must_last_before_tripping():
     s = Safety(CFG)
     assert s.evaluate(hot(88), 0)[1] == []
-    assert s.evaluate(hot(88), 9)[1] == []
-    assert s.evaluate(hot(88), 10)[1]
+    assert s.evaluate(hot(82), 4)[1] == []
+    assert s.evaluate(hot(82), 5)[1]
     assert s.evaluate(hot(70), 11)[1] == []
     assert s.evaluate(hot(88), 12)[1] == []  # timer restarted
 
@@ -45,9 +45,14 @@ def test_full_vram_only_warns():
     assert levels["vram"] == "warn" and not trips
 
 
+def test_limits_stay_strict():
+    assert CFG["gpu_temp_c"]["cutoff"] <= 82 and CFG["commit_percent"]["cutoff"] <= 92
+    assert "auto_cutoff" not in CFG  # the automatic stop has no off switch
+
+
 def test_disk_and_lost_gpu_trip():
     assert Safety(CFG).evaluate(reading(disks={"D:\\": 5}), 0)[1]
-    assert Safety(CFG).evaluate(reading(gpu_age=16), 0)[1]
+    assert Safety(CFG).evaluate(reading(gpu_age=11), 0)[1]
 
 
 def test_memory_reading_is_sane():

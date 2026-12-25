@@ -1,10 +1,10 @@
 {
-  "auto_cutoff": true,
-  "gpu_temp_c": {"warn": 80, "cutoff": 87, "hold_seconds": 10},
-  "commit_percent": {"warn": 85, "cutoff": 95, "hold_seconds": 10},
-  "disk_free_gb": {"warn": 20, "cutoff": 8, "hold_seconds": 0},
-  "gpu_lost_seconds": {"warn": 5, "cutoff": 15},
+  "gpu_temp_c": {"warn": 75, "cutoff": 82, "hold_seconds": 5},
+  "commit_percent": {"warn": 85, "cutoff": 92, "hold_seconds": 5},
+  "disk_free_gb": {"warn": 20, "cutoff": 10, "hold_seconds": 0},
+  "gpu_lost_seconds": {"warn": 5, "cutoff": 10},
   "vram_percent": {"warn": 95},
+  "cool_before_next_c": 65,
   "grace_seconds": 5,
   "disks": ["C:\\", "D:\\"]
 }

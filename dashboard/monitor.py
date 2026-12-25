@@ -125,10 +125,6 @@ class Monitor:
         threading.Thread(target=self._gpu_loop, daemon=True).start()
         threading.Thread(target=self._loop, daemon=True).start()
 
-    def set_auto(self, on: bool):
-        self.config["auto_cutoff"] = on
-        P.write_json(self.config_path, self.config)
-
     def _gpu_loop(self):
         # Own thread: a stuck driver call must not stop the RAM and disk checks.
         reader = GpuReader()
@@ -164,12 +160,12 @@ class Monitor:
                 })
                 P.beat()
                 failures = 0
-                if trips and self.config["auto_cutoff"]:
+                if trips:
                     self.on_trip(trips[0])
             except Exception as e:
                 failures += 1  # no heartbeat, so the orchestrator stops too
                 if failures in (1, 10):
                     P.log(f"Monitor problem: {e!r}")
-                if failures == 10 and self.config["auto_cutoff"]:
+                if failures == 10:
                     self.on_trip("Hardware monitoring failed")
             time.sleep(1)

@@ -71,18 +71,12 @@ def press_stop_after(on: bool = True):
     return {"ok": True}
 
 
-@app.post("/api/auto")
-def set_auto(on: bool):
-    monitor.set_auto(on)
-    return {"ok": True}
-
-
 def start(args):
     if cutoff.state["phase"] == "stopping":
         raise HTTPException(409, "Still stopping")
     if P.registered():
         raise HTTPException(409, "Something is already running")
-    if monitor.config["auto_cutoff"] and monitor.latest.get("overall") == "danger":
+    if monitor.latest.get("overall") == "danger":
         raise HTTPException(409, "A reading is still in the danger zone")
     P.unblock()
     cutoff.state = {"phase": "idle"}
