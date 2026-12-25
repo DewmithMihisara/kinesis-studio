@@ -3,7 +3,9 @@ import { progressPanel, onStatus } from '../live.js';
 
 const STEPS = [
   { id: 'voice', name: 'Voices', job: 'lines', what: 'Two takes of every line. The take you approve sets the length of the shot.', edit: 'Line / Voiceover', field: 'text' },
-  { id: 'picture', name: 'Pictures', job: 'pictures', what: 'Four opening pictures for each shot. The clip starts from the one you approve.', edit: 'What we see', field: 'see' },
+  { id: 'place', name: 'Backgrounds', job: 'places', what: 'Four empty backgrounds for each scene. The one you approve is used by every shot of that scene.', edit: 'Where are we?', field: 'place' },
+  { id: 'view', name: 'Angles', job: 'views', what: 'The approved background from the other cameras your shots use. The camera moves and every object stays in its place.' },
+  { id: 'picture', name: 'Pictures', job: 'pictures', what: 'Four opening pictures for each shot. Characters are added to the approved background. The clip starts from the picture you approve.', edit: 'What we see', field: 'see' },
   { id: 'clip', name: 'Samples', job: 'clips', what: 'A small moving version of each shot. The final video uses these exact clips, enlarged.', edit: 'What moves', field: 'move' },
   { id: 'sound', name: 'Sounds', job: 'effects', what: 'Library sounds are placed for you. Shots with a described sound get 3 options.', edit: 'Sound to make', field: 'make_sound' },
   { id: 'final', name: 'Final', job: 'final', what: 'Enlarges every clip to 1920 × 1080, mixes the sound and saves the video.' },
@@ -22,7 +24,9 @@ async function pick(view) {
 async function studio(view, id, first) {
   let film = await api('film/' + id), step = STEPS.find(s => s.id === first) || STEPS.find(s => s.id === 'final' || !film.approved[s.id]), shotId = null, shown = '';
   const tabs = h('div', { class: 'steps' }), left = h('div', { class: 'pane-left' }), stage = h('div', { style: 'display:grid;gap:20px' }), mid = h('div', { class: 'pane-mid' }, progressPanel(j => j.params?.id === id), stage), right = h('div', { class: 'pane-right' });
-  const need = () => film.shots.filter(s => s.stages[step.id]?.needed), shot = () => film.shots.find(s => s.id === shotId);
+  // A row is a scene, a camera view or a shot, depending on the step.
+  const rows = () => ({ place: film.places, view: film.views })[step.id] ?? film.shots, label = s => s.name ?? 'Shot ' + s.number;
+  const need = () => rows().filter(s => s.stages[step.id]?.needed), shot = () => rows().find(s => s.id === shotId);
   const settle = () => { if (step.id === 'final') { shotId = null; return; } const n = need(); if (!n.some(s => s.id === shotId)) shotId = (n.find(s => !s.stages[step.id].approved) || n[0])?.id ?? null; };
   const before = () => { const i = STEPS.indexOf(step); return STEPS.slice(0, i).find(s => !film.approved[s.id]); };
 
@@ -41,12 +45,15 @@ async function studio(view, id, first) {
     settle();
     tabs.replaceChildren(...STEPS.map((s, i) => h('button', { type: 'button', 'aria-current': s === step ? 'step' : null, onclick: () => go(s) }, s.id === 'final' ? film.final?.current && tick() : film.approved[s.id] && tick(), `${i + 1} ${s.name}`)));
     left.replaceChildren(...(step.id === 'final' ? film.shots : need()).map(s => { const st = s.stages[step.id];
-      return h('button', { type: 'button', class: 'item', 'aria-current': String(s.id === shotId), disabled: step.id === 'final', onclick: () => go(step, s.id) }, h('span', { class: 'num muted' }, s.number), h('span', { class: 'cut' }, step.id === 'voice' ? s.text : s.see), st ? st.approved ? tick() : h('small', { class: 'muted num' }, st.options.length ? 'Choose' : 'To make') : h('small', { class: 'muted num' }, s.seconds.toFixed(1) + ' s')); }));
+      return h('button', { type: 'button', class: 'item', 'aria-current': String(s.id === shotId), disabled: step.id === 'final', onclick: () => go(step, s.id) }, !s.name && h('span', { class: 'num muted' }, s.number), h('span', { class: 'cut' }, s.name ?? (step.id === 'voice' ? s.text : s.see)), st ? st.approved ? tick() : h('small', { class: 'muted num' }, st.options.length ? 'Choose' : 'To make') : h('small', { class: 'muted num' }, s.seconds.toFixed(1) + ' s')); }));
   }
+  // Is anything already approved that was made from this background?
+  const usesPlace = p => film.views.some(v => v.scene === p.scene && v.stages.view.approved) || film.shots.some(s => s.scene === p.scene && s.stages.picture.approved);
   const tick = () => { const i = icon('check'); i.classList.add('good'); i.append(document.createElementNS('http://www.w3.org/2000/svg', 'title')); i.lastChild.textContent = 'Approved'; return i; };
 
   const approve = o => act(async () => {
     const same = shot().stages[step.id].pick === o.n;
+    if (step.id === 'place' && usesPlace(shot()) && !await ask({ title: 'Change this background?', body: 'Every camera angle, picture and clip of this scene was made with the approved background, so they must be made and approved again. Other scenes stay as they are.', ok: 'Change it' })) return;
     await api(`film/${id}/pick`, 'POST', { shot: shotId, stage: step.id, n: same ? null : o.n });
     film = await api('film/' + id);
     if (!same) { const next = need().find(s => !s.stages[step.id].approved && s.stages[step.id].options.length); if (next) shotId = next.id; }
@@ -56,22 +63,25 @@ async function studio(view, id, first) {
   function drawStage() {
     if (step.id === 'final') return drawFinal();
     const s = shot(), st = s?.stages[step.id];
-    if (!s) { stage.replaceChildren(h('div', { class: 'empty' }, h('b', {}, step.id === 'sound' ? 'No new sounds to make' : 'Nothing needed in this step'), h('p', { class: 'muted' }, step.id === 'sound' ? 'Library sounds are already placed. Set their volume on the right.' : 'No shot has a spoken line.'))); return; }
+    if (!s) { stage.replaceChildren(h('div', { class: 'empty' }, h('b', {}, step.id === 'sound' ? 'No new sounds to make' : 'Nothing needed in this step'), h('p', { class: 'muted' }, { sound: 'Library sounds are already placed. Set their volume on the right.', view: 'Every shot uses the front camera, which is the background itself. You can choose other cameras in the story.' }[step.id] ?? 'No shot has a spoken line.'))); return; }
     const pickBtn = o => btn(st.pick === o.n ? 'Approved' : 'Approve', approve(o), { kind: st.pick === o.n ? '' : 'primary', ic: 'check', disabled: !!o.too_long, 'aria-pressed': String(st.pick === o.n) });
     const card = o => {
       let body;
       if (step.id === 'voice') body = [h('div', { class: 'row' }, play('/media/work/' + o.file + '?v=' + o.at), h('span', { class: 'muted num' }, o.seconds.toFixed(1) + ' s')),
         o.too_long ? h('small', { style: 'color:var(--warn)' }, 'Too long for this shot. Shorten the line or split the shot.') : o.match < 0.85 && h('small', { style: 'color:var(--warn)' }, `Some words may be wrong. It sounds like: “${o.heard}”`)];
-      if (step.id === 'picture') body = h('button', { type: 'button', class: 'frame', style: 'border:0;cursor:zoom-in', 'aria-label': `See option ${o.n} large`, onclick: () => large(o) }, h('img', { src: src(o), alt: `Option ${o.n}` }));
+      if (['place', 'view', 'picture'].includes(step.id)) body = h('button', { type: 'button', class: 'frame', style: 'border:0;cursor:zoom-in', 'aria-label': `See option ${o.n} large`, onclick: () => large(o) }, h('img', { src: src(o), alt: `Option ${o.n}` }));
       if (step.id === 'clip') body = clip(s, o);
       if (step.id === 'sound') body = together(s, o);
       return h('div', { class: 'opt' + (st.pick === o.n ? ' picked' : '') }, body, h('div', { class: 'row' }, h('b', { class: 'grow' }, step.id === 'voice' ? 'Take ' + o.n : 'Option ' + o.n), pickBtn(o)));
     };
-    stage.replaceChildren(h('div', {}, h('h2', {}, 'Shot ' + s.number), h('p', { class: 'muted' }, step.id === 'voice' ? `${s.speaker ?? 'No speaker'}: “${s.text}”` : s[step.field] || s.see)),
-      st.options.length ? h('div', { class: 'opts' + (step.id === 'clip' ? ' one' : '') }, st.options.map(card)) : h('div', { class: 'empty' }, h('b', {}, 'Nothing made yet'), h('p', { class: 'muted' }, film.problems.length ? 'Finish the story first.' : waiting(s) || 'Press Generate on the right.')));
+    // Next to a camera view, the background it was made from, to compare the objects.
+    const from = step.id === 'view' && film.places.find(p => p.id === s.scene)?.stages.place, front = from && from.options.find(o => o.n === from.pick);
+    const original = front && h('div', { class: 'opt' }, h('button', { type: 'button', class: 'frame', style: 'border:0;cursor:zoom-in', 'aria-label': 'See the approved background large', onclick: () => large(front) }, h('img', { src: src(front), alt: 'Approved background' })), h('div', { class: 'row' }, h('b', { class: 'grow' }, 'Approved background'), h('span', { class: 'muted' }, 'Front')));
+    stage.replaceChildren(h('div', {}, h('h2', {}, label(s)), h('p', { class: 'muted' }, step.id === 'voice' ? `${s.speaker ?? 'No speaker'}: “${s.text}”` : s[step.field] || s.see || s.place), step.id === 'picture' && h('p', { class: 'small muted' }, `Camera: ${s.camera.toLowerCase()}`)),
+      st.options.length ? h('div', { class: 'opts' + (step.id === 'clip' ? ' one' : '') }, original, st.options.map(card)) : h('div', { class: 'empty' }, h('b', {}, 'Nothing made yet'), h('p', { class: 'muted' }, film.problems.length ? 'Finish the story first.' : waiting(s) || 'Press Generate on the right.')));
   }
-  // What this one shot still needs from an earlier step.
-  const waiting = s => { const i = STEPS.indexOf(step), miss = STEPS.slice(0, i).find(x => s.stages[x.id].needed && !s.stages[x.id].approved && !(step.id === 'picture')); return miss && `Approve this shot in ${miss.name} first.`; };
+  // What this row still needs from an earlier step.
+  const waiting = s => { const w = s.stages[step.id].waits; return w && `Approve ${{ place: 'the background of this scene', view: 'this camera angle' }[w] ?? 'this shot'} in ${STEPS.find(x => x.id === w).name} first.`; };
   const voiceOf = s => { const v = s.stages.voice; return v.needed && v.options.find(o => o.n === v.pick); };
 
   // Plays a silent clip together with its voice or sound.
@@ -94,18 +104,18 @@ async function studio(view, id, first) {
   function drawRight() {
     const s = shot(), st = s?.stages[step.id], parts = [h('div', { class: 'sub' }, h('h3', {}, step.name), h('p', { class: 'muted' }, step.what))];
     if (film.problems.length) parts.push(h('div', { class: 'sub' }, h('p', { style: 'color:var(--warn)' }, `The story has ${many(film.problems.length, 'thing')} to finish first: ${film.problems[0].text}`), h('a', { class: 'btn', href: '#stories/' + id }, icon('pencil'), 'Open story')));
-    else if (step.id === 'final') { const b = before(); parts.push(b ? h('div', { class: 'sub' }, h('p', { style: 'color:var(--warn)' }, `Approve every shot in ${b.name} first.`), btn('Go to ' + b.name, () => go(b))) : film.final?.current ? null : generate(film.final ? 'Render again' : 'Render final video')); }
+    else if (step.id === 'final') { const b = before(); parts.push(b ? h('div', { class: 'sub' }, h('p', { style: 'color:var(--warn)' }, `Approve everything in ${b.name} first.`), btn('Go to ' + b.name, () => go(b))) : film.final?.current ? null : generate(film.final ? 'Render again' : 'Render final video')); }
     else {
       const open = need().some(x => !x.stages[step.id].approved && x.stages[step.id].options.length < x.stages[step.id].wanted && !waiting(x)), held = need().filter(waiting);
       if (open) parts.push(generate('Generate all missing'));
-      if (held.length) parts.push(h('small', { class: 'muted' }, `${held.length} ${held.length === 1 ? 'shot waits' : 'shots wait'} for an earlier step.`));
+      if (held.length) parts.push(h('small', { class: 'muted' }, `${held.length} ${held.length === 1 ? 'waits' : 'wait'} for an earlier step.`));
       if (s && st.options.length) {
-        const box = h('textarea', { maxLength: 600, rows: 4 }, s[step.field]);
-        parts.push(h('div', { class: 'sub' }, h('h3', {}, 'Redo shot ' + s.number), field(step.edit, box, 'Change the text to start this step again, or leave it to get more options.'),
+        const box = step.field && h('textarea', { maxLength: step.id === 'place' ? 400 : 600, rows: 4 }, s[step.field]);
+        parts.push(h('div', { class: 'sub' }, h('h3', {}, 'Redo ' + label(s).replace(/^S/, 's')), box ? field(step.edit, box, 'Change the text to start this step again, or leave it to get more options.') : h('p', { class: 'small muted' }, 'Makes another version. The camera and the objects stay the same.'),
           h('div', {}, btn('Redo', act(async () => {
-            const later = STEPS.slice(STEPS.indexOf(step) + 1).some(x => s.stages[x.id]?.approved && s.stages[x.id].needed);
-            if (box.value.trim() !== s[step.field] && later && !await ask({ title: 'Redo this shot?', body: 'Later steps of this shot depend on this one, so they must be made and approved again. Other shots stay as they are.', ok: 'Redo' })) return;
-            await api(`film/${id}/redo`, 'POST', { shot: s.id, stage: step.id, text: box.value }); await run(step.job, { id, shot: s.id }); await refresh();
+            const later = step.id === 'place' ? usesPlace(s) : STEPS.slice(STEPS.indexOf(step) + 1).some(x => s.stages[x.id]?.approved && s.stages[x.id].needed);
+            if ((step.id === 'place' || box && box.value.trim() !== s[step.field]) && later && !await ask({ title: `Redo ${label(s).replace(/^S/, 's')}?`, body: `Later steps of this ${step.id === 'place' ? 'scene' : 'shot'} depend on this one, so they must be made and approved again. Other ${step.id === 'place' ? 'scenes' : 'shots'} stay as they are.`, ok: 'Redo' })) return;
+            await api(`film/${id}/redo`, 'POST', { shot: s.id, stage: step.id, text: box?.value }); await run(step.job, { id, shot: s.id }); await refresh();
           }), { ic: 'refresh-cw' }))));
       }
     }

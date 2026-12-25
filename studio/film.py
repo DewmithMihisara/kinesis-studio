@@ -12,21 +12,33 @@ from studio import store
 LEAD = 0.3  # seconds of picture before a line starts
 TAIL = 0.4
 FPS = 24
-STAGES = ("voice", "picture", "clip", "sound")
-FIRST = {"voice": 2, "picture": 4, "clip": 1, "sound": 3}  # options made at first
-MORE = {"voice": 2, "picture": 2, "clip": 1, "sound": 2}  # extra options for each Redo
-SUFFIX = {"voice": "wav", "picture": "png", "clip": "mp4", "sound": "flac"}
+# "place" is the empty background of a scene, "view" is that same place from another camera. The rest belong to a shot.
+STAGES = ("voice", "place", "view", "picture", "clip", "sound")
+FIRST = {"voice": 2, "place": 4, "view": 1, "picture": 4, "clip": 1, "sound": 3}  # options made at first
+MORE = {"voice": 2, "place": 2, "view": 1, "picture": 2, "clip": 1, "sound": 2}  # extra options for each Redo
+SUFFIX = {"voice": "wav", "place": "png", "view": "png", "picture": "png", "clip": "mp4", "sound": "flac"}
+# Degrees around the place, degrees up or down, and how far to step in. Front is the approved background itself.
+CAMERAS = {
+    "front": ("Front", None),
+    "left": ("From the left", {"turn": 24, "closer": 0.12}),
+    "right": ("From the right", {"turn": -24, "closer": 0.12}),
+    "high": ("From above", {"tilt": -22}),
+    "low": ("From below", {"tilt": 16}),
+}
 SPEECH = ("none", "narrator", "off", "on")
 TALK_LIMIT = 6.0
 LETTERS = 17  # letters spoken per second, measured on the sample and rounded down
 FRAMING = {
-    "wide": ("Wide shot showing the whole place", ("front", "three_quarter")),
-    "medium": ("Medium shot from the waist up", ("three_quarter", "face")),
-    "close": ("Close-up, head and shoulders", ("face", "three_quarter")),
-    "side": ("Medium shot from the side", ("side", "three_quarter")),
-    "behind": ("Shot from behind", ("back", "three_quarter")),
+    "wide": ("Wide shot, the whole body is visible", ("front", "three_quarter")),
+    "medium": ("Medium shot: large and near the camera, cut off at the waist by the bottom edge of the picture, so no legs or feet are visible", ("three_quarter", "face")),
+    "close": ("Close-up: very near the camera, the head and shoulders fill the height of the picture and are cut off at the chest by the bottom edge", ("face", "three_quarter")),
+    "side": ("Medium shot in side view: large and near the camera, cut off at the waist by the bottom edge of the picture", ("side", "three_quarter")),
+    "behind": ("Shot from behind: the back is towards the camera and the face is not visible", ("back", "three_quarter")),
 }
-MOTION_STYLE = "Consistent character design, smooth natural movement."
+CROP = {"wide": 1, "medium": 0.85, "close": 0.65, "side": 0.85, "behind": 0.85}  # part of the background a shot shows
+MOTION_STYLE = "The camera does not move. The background and every object in it stay exactly in place. Consistent character design, smooth natural movement."
+KEEP_PLACE = ("Reference image 1 is the finished background: keep it exactly as it is, the same camera, furniture, objects, colours and light, "
+              "with nothing added, removed or moved")
 
 
 def config():
@@ -91,6 +103,15 @@ def check(story) -> list[dict]:
     return out
 
 
+def set_cameras(story):
+    """Give each shot without a camera its own angle, so the shots of a scene differ."""
+    for scene in story["scenes"]:
+        for i, s in enumerate(scene["shots"]):
+            if s.get("camera") not in CAMERAS:
+                s["camera"] = list(CAMERAS)[i % len(CAMERAS)]
+    return story
+
+
 # --- state and files ----------------------------------------------------------
 
 def home(story_id):
@@ -117,18 +138,42 @@ class Film:
     """One story with its files, as they are now."""
 
     def __init__(self, story_id):
-        self.story = store.get("stories", story_id)
+        self.story = set_cameras(store.get("stories", story_id))
         self.id, self.state, self.home = story_id, load_state(story_id), home(story_id)
         self.voices = {v["id"]: v for v in store.all_items("voices")}
         self.people = {c["id"]: c for c in store.all_items("characters")}
         self.shots = store.shots(self.story)
         self.scene_of = {s["id"]: sc for sc in self.story["scenes"] for s in sc["shots"]}
 
-    def shot(self, shot_id):
-        found = next((s for s in self.shots if s["id"] == shot_id), None)
+        self.places, self.views = [], []
+        for number, sc in enumerate(self.story["scenes"], 1):
+            if not sc["shots"]:
+                continue
+            base = {"scene": sc, "number": number, "seed": int(sc["id"], 16) % 10 ** 8}
+            self.places.append({**base, "id": sc["id"]})
+            used = {s["camera"] for s in sc["shots"]}
+            self.views += [{**base, "id": f"{sc['id']}_{c}", "camera": c} for c in CAMERAS if c in used and c != "front"]
+
+    def items(self, stage):
+        """What a stage makes files for: scenes, camera views or shots."""
+        return {"place": self.places, "view": self.views}.get(stage, self.shots)
+
+    def item(self, stage, item_id):
+        found = next((s for s in self.items(stage) if s["id"] == item_id), None)
         if not found:
-            raise store.Problem("That shot no longer exists.")
+            raise store.Problem("That part of the story no longer exists.")
         return found
+
+    def place_of(self, item):
+        scene = item.get("scene") or self.scene_of[item["id"]]
+        return self.item("place", scene["id"])
+
+    def background(self, shot):
+        """The approved background for this shot, seen from its camera, or None."""
+        place = self.place_of(shot)
+        if shot["camera"] == "front":
+            return self.picked(place, "place")
+        return self.picked(self.item("view", f"{place['id']}_{shot['camera']}"), "view")
 
     def path(self, shot, stage, n):
         return self.home / shot["id"] / f"{stage}_{n}.{SUFFIX[stage]}"
@@ -136,7 +181,7 @@ class Film:
     # What each stage needs ------------------------------------------------
 
     def needs(self, shot, stage):
-        return {"voice": shot["speech"] != "none", "sound": bool(shot["make_sound"])}.get(stage, True)
+        return shot["speech"] != "none" if stage == "voice" else bool(shot["make_sound"]) if stage == "sound" else True
 
     def voice_of(self, shot):
         if shot["speech"] == "narrator":
@@ -149,23 +194,36 @@ class Film:
         for cid in shot["characters"]:
             c = self.people[cid]
             mine = [store.folder("characters", cid) / f"{v}.png" for v in FRAMING[shot["framing"]][1]]
-            at = f"reference images {len(files) + 1} and {len(files) + 2}"
+            at = f"reference images {len(files) + 2} and {len(files) + 3}"  # number 1 is the background
             files += mine
             who.append(f"{c['name']} is the character in {at}: {c['description']}")
         text = ""
         if who:
             text = (". ".join(who) + ". Keep exactly the same face, hair, outfit and colours as in the reference images. "
                     + (f"Exactly {len(who)} characters, each appearing once. " if two else f"{self.people[shot['characters'][0]]['name']} appears only once. ")
-                    + "Replace the plain studio background with the scene described. ")
+                    + "Leave out the plain studio background of those pictures. ")
         return files, text
 
     def picture_prompt(self, shot):
-        scene = self.scene_of[shot["id"]]
         talk = ""
         if shot["speech"] == "on":
             talk = f"{self.people[shot['speaker']]['name']} faces the camera with the face large and clearly lit, mouth closed. "
-        return (f"{FRAMING[shot['framing']][0]}. {shot['see'].rstrip('.')}. Place: {scene['place']}, {scene['time']}. {talk}"
-                f"{self.refs(shot)[1]}{self.story['look']}")
+        see = shot["see"].rstrip(".")
+        if not shot["characters"]:
+            return f"{KEEP_PLACE}, except for this: {see}. {self.story['look']}"
+        who = "one character" if len(shot["characters"]) == 1 else "two characters"
+        return (f"Add {who} to reference image 1. {KEEP_PLACE}. {FRAMING[shot['framing']][0]}. {see}. {talk}"
+                f"The light of the place falls on them. {self.refs(shot)[1]}{self.story['look']}")
+
+    def place_prompt(self, place):
+        scene = place["scene"]
+        return (f"An empty place with no people and no animals. Eye-level wide view of the whole place. {scene['place'].rstrip('.')}. "
+                f"{scene['time']}. {self.story['look']}")
+
+    def view_prompt(self):
+        return ("Finish this picture of an empty place. The blurred, smeared areas are unfinished: paint them as a plain continuation of "
+                "the surface right next to them. Do not add any new object, furniture, picture, lamp, window, person or animal. "
+                f"Everything else stays exactly the same. {self.story['look']}")
 
     def clip_prompt(self, shot):
         if shot["speech"] == "on":
@@ -186,8 +244,14 @@ class Film:
         if stage == "picture":
             if any(not self.people.get(c, {}).get("ready") for c in {*shot["characters"], *([shot["speaker"]] if shot["speech"] == "on" else [])}):
                 return None
-            files, _ = self.refs(shot)
-            return manifest.fingerprint("klein-9b-q4", self.picture_prompt(shot), shot["seed"], n, files=files)
+            behind = self.background(shot)
+            return behind and manifest.fingerprint("klein-9b-q4 on background", self.picture_prompt(shot), CROP[shot["framing"]], shot["seed"], n,
+                                                   files=[behind, *self.refs(shot)[0]])
+        if stage == "place":
+            return manifest.fingerprint("klein-9b-q4", self.place_prompt(shot), shot["seed"], n) if shot["scene"]["place"] else None
+        if stage == "view":
+            front = self.picked(self.place_of(shot), "place")
+            return front and manifest.fingerprint("moge-3 klein-9b-q4 2", self.view_prompt(), CAMERAS[shot["camera"]][1], shot["seed"], n, files=[front])
         if stage == "clip":
             still, voice = self.picked(shot, "picture"), self.picked(shot, "voice")
             if not still or self.needs(shot, "voice") and not voice:
@@ -207,10 +271,20 @@ class Film:
         n = choice(self.state, shot["id"], stage).get("pick")
         return self.path(shot, stage, n) if n and self.current(shot, stage, n) else None
 
+    def waits(self, item, stage):
+        """The earlier stage that must be approved before this one can be made, or None."""
+        if stage == "view":
+            return None if self.picked(self.place_of(item), "place") else "place"
+        if stage == "picture":
+            return None if self.background(item) else "view" if self.picked(self.place_of(item), "place") else "place"
+        if stage == "clip":
+            return next((s for s in ("voice", "picture") if self.needs(item, s) and not self.picked(item, s)), None)
+        return "clip" if stage == "sound" and not self.picked(item, "clip") else None
+
     def missing(self, stage, shot_id=None):
-        """[(shot, n)] still to make. An approved stage needs nothing more."""
+        """[(item, n)] still to make. An approved stage needs nothing more."""
         out = []
-        for s in self.shots:
+        for s in self.items(stage):
             if shot_id and s["id"] != shot_id or not self.needs(s, stage) or self.picked(s, stage):
                 continue
             out += [(s, n) for n in range(1, count(self.state, s["id"], stage) + 1)
@@ -218,7 +292,7 @@ class Film:
         return out
 
     def approved(self, stage):
-        return all(self.picked(s, stage) for s in self.shots if self.needs(s, stage))
+        return all(self.picked(s, stage) for s in self.items(stage) if self.needs(s, stage))
 
     # Lengths --------------------------------------------------------------
 
@@ -253,30 +327,34 @@ class Film:
 
     # For the page ---------------------------------------------------------
 
+    def options(self, item, stage):
+        if not self.needs(item, stage):
+            return {"needed": False, "approved": True, "options": []}
+        options = []
+        for n in range(1, count(self.state, item["id"], stage) + 1):
+            if self.current(item, stage, n):
+                f = self.path(item, stage, n)
+                options.append({"n": n, "file": f.relative_to(store.root("work")).as_posix(),
+                                "at": int(f.stat().st_mtime), **(P.read_json(f.with_suffix(".json"), {}) or {})})
+        pick = choice(self.state, item["id"], stage).get("pick")
+        return {"needed": True, "options": options, "wanted": count(self.state, item["id"], stage), "waits": self.waits(item, stage),
+                "pick": pick if any(o["n"] == pick for o in options) else None, "approved": bool(self.picked(item, stage))}
+
     def view(self):
         shots, names = [], {s["id"]: s["name"] for s in store.all_items("sounds")}
         for number, s in enumerate(self.shots, 1):
-            row = {"id": s["id"], "number": number, "see": s["see"], "move": s["move"], "speech": s["speech"], "text": s["text"],
-                   "make_sound": s["make_sound"], "sounds": [{**e, "name": names.get(e["sound"], "Missing sound")} for e in s["sounds"]], "gain": s["make_gain"],
-                   "speaker": "Narrator" if s["speech"] == "narrator" else self.people.get(s["speaker"], {}).get("name"),
-                   "seconds": round(self.guess_seconds(s), 1), "stages": {}}
-            for stage in STAGES:
-                if not self.needs(s, stage):
-                    row["stages"][stage] = {"needed": False, "approved": True, "options": []}
-                    continue
-                options = []
-                for n in range(1, count(self.state, s["id"], stage) + 1):
-                    if self.current(s, stage, n):
-                        f = self.path(s, stage, n)
-                        options.append({"n": n, "file": f.relative_to(store.root("work")).as_posix(),
-                                        "at": int(f.stat().st_mtime), **(P.read_json(f.with_suffix(".json"), {}) or {})})
-                pick = choice(self.state, s["id"], stage).get("pick")
-                row["stages"][stage] = {"needed": True, "options": options, "wanted": count(self.state, s["id"], stage),
-                                        "pick": pick if any(o["n"] == pick for o in options) else None,
-                                        "approved": bool(self.picked(s, stage))}
-            shots.append(row)
+            shots.append({"id": s["id"], "number": number, "see": s["see"], "move": s["move"], "speech": s["speech"], "text": s["text"],
+                          "camera": CAMERAS[s["camera"]][0], "scene": self.scene_of[s["id"]]["id"],
+                          "make_sound": s["make_sound"], "sounds": [{**e, "name": names.get(e["sound"], "Missing sound")} for e in s["sounds"]],
+                          "gain": s["make_gain"], "seconds": round(self.guess_seconds(s), 1),
+                          "speaker": "Narrator" if s["speech"] == "narrator" else self.people.get(s["speaker"], {}).get("name"),
+                          "stages": {st: self.options(s, st) for st in ("voice", "picture", "clip", "sound")}})
         scenes = [{"id": sc["id"], "number": n, "background": names.get(sc["background"]), "gain": sc["background_gain"]}
                   for n, sc in enumerate(self.story["scenes"], 1)]
-        return {"story": {"id": self.id, "title": self.story["title"]}, "lead": LEAD, "scenes": scenes,
+        places = [{"id": p["id"], "number": p["number"], "scene": p["id"], "name": f"Scene {p['number']}", "place": p["scene"]["place"],
+                   "stages": {"place": self.options(p, "place")}} for p in self.places]
+        views = [{"id": v["id"], "number": v["number"], "scene": v["scene"]["id"], "name": f"Scene {v['number']}, {CAMERAS[v['camera']][0].lower()}",
+                  "place": v["scene"]["place"], "stages": {"view": self.options(v, "view")}} for v in self.views]
+        return {"story": {"id": self.id, "title": self.story["title"]}, "lead": LEAD, "scenes": scenes, "places": places, "views": views,
                 "work": store.size(self.home), "shots": shots, "problems": check(self.story),
                 "approved": {st: self.approved(st) for st in STAGES}}

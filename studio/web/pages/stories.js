@@ -1,9 +1,12 @@
 import { h, icon, btn, api, act, ask, head, section, field, seg, sheet, play, clock, bytes, toast, fill, many } from '../kit.js';
 
 const FRAMING = [['wide', 'Wide, whole place'], ['medium', 'Medium, waist up'], ['close', 'Close-up, face'], ['side', 'From the side'], ['behind', 'From behind']];
+const CAMERA = [['front', 'Front'], ['left', 'From the left'], ['right', 'From the right'], ['high', 'From above'], ['low', 'From below']];
 const SPEECH = [['none', 'No one, silent shot'], ['narrator', 'Narrator (voiceover)'], ['off', 'Character, off screen'], ['on', 'Character, lip-sync']];
 const newId = () => [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(16).padStart(2, '0')).join('');
-const newShot = like => ({ id: newId(), see: '', move: '', framing: 'medium', characters: like?.characters || [], speech: 'none', speaker: null, text: '', seconds: 3, sounds: [], make_sound: '', make_gain: 0 });
+// A new shot takes the camera its scene has used least.
+const nextCamera = shots => CAMERA.map(([c]) => [c, shots.filter(s => s.camera === c).length]).reduce((a, b) => b[1] < a[1] ? b : a)[0];
+const newShot = (like, shots = []) => ({ id: newId(), see: '', move: '', framing: 'medium', camera: nextCamera(shots), characters: like?.characters || [], speech: 'none', speaker: null, text: '', seconds: 3, sounds: [], make_sound: '', make_gain: 0 });
 
 export default async function stories(view, id) { return id ? builder(view, id) : list(view); }
 
@@ -72,7 +75,7 @@ async function builder(view, id) {
     fill(left, item('story', null, '', icon('book-open'), h('span', { class: 'cut' }, 'Story settings')),
       ...story.scenes.flatMap((sc, i) => [item('scene', sc, 'scene', h('span', { class: 'cut' }, `Scene ${i + 1}${sc.place ? ': ' + sc.place : ''}`), problems.some(p => p.scene === sc.id) && icon('triangle-alert')),
         ...sc.shots.map(s => item('shot', s, '', h('span', { class: 'num muted' }, ++n), h('span', { class: 'cut' }, s.see || 'Empty shot'), problems.some(p => p.shot === s.id) || over(s) ? h('span', { title: 'Something to finish', class: 'badge warn' }, '!') : h('small', { class: 'muted num' }, guess(s).toFixed(1) + ' s'))),
-        h('button', { type: 'button', class: 'item muted', onclick: () => { const s = newShot(sc.shots.at(-1)); sc.shots.push(s); changed(); go('shot', s.id); } }, icon('plus'), 'Add shot')]),
+        h('button', { type: 'button', class: 'item muted', onclick: () => { const s = newShot(sc.shots.at(-1), sc.shots); sc.shots.push(s); changed(); go('shot', s.id); } }, icon('plus'), 'Add shot')]),
       h('button', { type: 'button', class: 'item scene', onclick: () => { const sc = { id: newId(), place: '', time: 'day', background: null, background_gain: 0, shots: [newShot()] }; story.scenes.push(sc); changed(); go('scene', sc.id); } }, icon('plus'), 'Add scene'));
   };
 
@@ -96,7 +99,10 @@ async function builder(view, id) {
   function drawScene() {
     const sc = story.scenes.find(s => s.id === at.id), i = story.scenes.indexOf(sc);
     if (!sc) return go('story');
-    fill(mid, notes, field('Where are we?', input(sc, 'place', { maxLength: 200, placeholder: 'A narrow street in an old harbour town' })), field('Time of day and light', input(sc, 'time', { maxLength: 60, placeholder: 'early morning, soft light' })));
+    const made = film.places.find(p => p.id === sc.id)?.stages.place, pic = made?.options.find(o => o.n === made.pick);
+    fill(mid, notes, h('div', { class: 'frame' + (pic ? '' : ' blank') }, pic ? h('img', { src: `/media/work/${pic.file}?v=${pic.at}`, alt: 'Approved background' }) : h('p', {}, 'The background appears here once you have approved one in the generator. Every shot of this scene then uses it.')),
+      pic && h('p', { class: 'small muted' }, 'This background is approved. If you change the place or the light, the background and every picture of this scene must be made again.'),
+      field('Where are we?', input(sc, 'place', { maxLength: 400, rows: 3, placeholder: 'A narrow street in an old harbour town, a red door on the left, barrels by the wall' }, 'textarea'), 'Name the objects you want to see. They keep their place in every shot.'), field('Time of day and light', input(sc, 'time', { maxLength: 60, placeholder: 'early morning, soft light' })));
     const bg = ok.find(s => s.id === sc.background);
     fill(right, h('div', { class: 'sub' }, field('Background sound', choose([[null, 'None'], ...ok.filter(s => s.group === 'background').map(s => [s.id, s.name])], sc.background, v => { sc.background = v; drawScene(); }), 'Plays under every shot of this scene.'),
       bg && [slider(sc, 'background_gain'), h('div', {}, play(`/media/sounds/${bg.id}/sound.flac`, 'Listen', { loop: true }))]),
@@ -124,7 +130,7 @@ async function builder(view, id) {
       const half = s.text.length / 2, near = re => [...s.text.matchAll(re)].map(m => m.index + 1).sort((a, b) => Math.abs(a - half) - Math.abs(b - half))[0];
       const p = [near(/[.!?;,](?=\s)/g), near(/\s/g)].find(x => x && Math.abs(x - half) < half * 0.6);
       if (!p) return toast('This line has no good place to split.');
-      const second = { ...structuredClone(s), id: newId(), text: s.text.slice(p).trim(), sounds: [], make_sound: '' };
+      const second = { ...structuredClone(s), id: newId(), camera: nextCamera(sc.shots), text: s.text.slice(p).trim(), sounds: [], make_sound: '' };
       s.text = s.text.slice(0, p).trim(); sc.shots.splice(i + 1, 0, second); changed(); draw();
     }, { ic: 'copy' });
     // Typing the first words gives the line to the narrator; clearing them makes the shot silent again.
@@ -150,8 +156,8 @@ async function builder(view, id) {
     const slot = n => field(n ? 'Second character' : 'Character in the picture', choose([[null, 'No one'], ...ready.filter(c => c.id !== s.characters[1 - n]).map(c => [c.id, c.name])], s.characters[n], v => {
       const c = [...s.characters]; v ? c[n] = v : c.splice(n, 1); s.characters = c.filter(Boolean); if (s.speech === 'on' && !s.characters.includes(s.speaker)) s.speaker = s.characters[0] || null; draw();
     }));
-    const effects = ok.filter(x => x.group === 'effect');
-    const drawRight = () => fill(right, h('div', { class: 'sub' }, field('Framing', choose(FRAMING, s.framing, v => { s.framing = v; draw(); })), slot(0), s.characters.length > 0 && slot(1)), s.speech === 'none' && h('div', { class: 'sub' }, lengthField(s)),
+    const effects = ok.filter(x => x.group === 'effect'), twin = sc.shots.find(x => x !== s && x.camera === s.camera);
+    const drawRight = () => fill(right, h('div', { class: 'sub' }, field('Framing', choose(FRAMING, s.framing, v => { s.framing = v; draw(); })), field('Camera', choose(CAMERA, s.camera, v => { s.camera = v; draw(); }), twin ? `Shot ${shots().indexOf(twin) + 1} of this scene uses the same camera.` : 'The place stays the same. Only the camera moves.'), slot(0), s.characters.length > 0 && slot(1)), s.speech === 'none' && h('div', { class: 'sub' }, lengthField(s)),
       h('div', { class: 'sub' }, h('h3', {}, 'Sound effects'), s.sounds.map((e, k) => { const it = ok.find(x => x.id === e.sound);
         return h('div', { class: 'tile' }, h('div', { class: 'row nowrap' }, h('b', { class: 'cut grow' }, it?.name ?? 'Missing sound'), btn('', () => { s.sounds.splice(k, 1); changed(); drawShot(); }, { ic: 'x', kind: 'ghost square', 'aria-label': 'Remove sound' })),
           field('Starts after (seconds)', h('input', { class: 'input', type: 'number', min: 0, max: 8, step: 0.1, value: e.at, oninput: x => { e.at = +x.target.value || 0; changed(); } })), slider(e, 'gain')); }),

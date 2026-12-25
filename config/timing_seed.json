@@ -1,6 +1,10 @@
 {
   "units": {
     "image": [{"size": 1, "seconds": 38}],
+    "place": [{"size": 1, "seconds": 18}],
+    "shape": [{"size": 1, "seconds": 18}, {"size": 3, "seconds": 28}],
+    "view": [{"size": 1, "seconds": 33}],
+    "picture": [{"size": 1, "seconds": 30}, {"size": 3, "seconds": 62}, {"size": 5, "seconds": 100}],
     "clip": [{"size": 53, "seconds": 200}, {"size": 61, "seconds": 224}, {"size": 81, "seconds": 334}],
     "talk": [{"size": 73, "seconds": 298}, {"size": 146, "seconds": 571}],
     "upscale": [{"size": 60, "seconds": 30}],
@@ -12,6 +16,6 @@
     "effects": [{"size": 1, "seconds": 8}],
     "assemble": [{"size": 10, "seconds": 25}]
   },
-  "start": {"voice": 3, "sheet": 30, "sound": 25, "pictures": 30, "clips": 30, "effects": 25, "final": 25, "practice": 1, "lines": 2},
-  "memory_gb": {"voice": 8, "sheet": 18, "sound": 12, "pictures": 18, "clips": 32, "effects": 12, "final": 12, "practice": 1, "lines": 8}
+  "start": {"voice": 3, "sheet": 30, "sound": 25, "places": 30, "views": 30, "pictures": 30, "clips": 30, "effects": 25, "final": 25, "practice": 1, "lines": 2},
+  "memory_gb": {"voice": 8, "sheet": 18, "sound": 12, "places": 18, "views": 18, "pictures": 18, "clips": 32, "effects": 12, "final": 12, "practice": 1, "lines": 8}
 }

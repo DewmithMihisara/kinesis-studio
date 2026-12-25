@@ -44,6 +44,7 @@ def clean(body, old) -> dict:
         sid = new(s.get("id"))
         return {"id": sid, "seed": seeds.get(sid) or random.randrange(1, 10 ** 8), "see": words(s.get("see"), 600),
                 "move": words(s.get("move"), 400), "framing": pick_one(s.get("framing"), F.FRAMING, "medium"),
+                "camera": pick_one(s.get("camera"), F.CAMERAS, None),
                 "characters": list(dict.fromkeys(c for c in map(ident, s.get("characters") or []) if c))[:2],
                 "speech": pick_one(s.get("speech"), F.SPEECH, "none"), "speaker": ident(s.get("speaker")),
                 "text": words(s.get("text"), 400), "seconds": round(number(s.get("seconds", 3), 1.5, 5), 1),
@@ -52,13 +53,13 @@ def clean(body, old) -> dict:
                 "make_sound": words(s.get("make_sound"), 300), "make_gain": round(number(s.get("make_gain", 0), -30, 12))}
 
     def scene(sc):
-        return {"id": new(sc.get("id")), "place": words(sc.get("place"), 200), "time": words(sc.get("time"), 60) or "day",
+        return {"id": new(sc.get("id")), "place": words(sc.get("place"), 400), "time": words(sc.get("time"), 60) or "day",
                 "background": ident(sc.get("background")), "background_gain": round(number(sc.get("background_gain", 0), -30, 12)),
                 "shots": [shot(s) for s in (sc.get("shots") or [])[:60]]}
-    return {**old, "title": text(body.get("title"), 100, "title"), "narrator": ident(body.get("narrator")),
+    return F.set_cameras({**old, "title": text(body.get("title"), 100, "title"), "narrator": ident(body.get("narrator")),
             "motion": pick_one(body.get("motion"), ("twos", "smooth"), "twos"),
             "look": words(body.get("look"), 800) or F.config()["scene"],
-            "scenes": [scene(sc) for sc in (body.get("scenes") or [])[:30]]}
+            "scenes": [scene(sc) for sc in (body.get("scenes") or [])[:30]]})
 
 
 def summary(story):
@@ -83,7 +84,7 @@ def new_story(body: dict = Body(...)):
 
 @api.get("/stories/{item_id}")
 def story(item_id: str):
-    s = store.get("stories", item_id)
+    s = F.set_cameras(store.get("stories", item_id))
     return {"story": s, "problems": F.check(s), "limits": {"on": F.TALK_LIMIT, "other": 4.4, "letters": F.LETTERS}}
 
 
@@ -123,9 +124,9 @@ def view(item_id: str):
 @api.post("/film/{item_id}/pick")
 def pick(item_id: str, body: dict = Body(...)):
     film, stage = Film(item_id), body.get("stage")
-    shot = film.shot(body.get("shot"))
     if stage not in F.STAGES:
         raise Problem("Unknown step")
+    shot = film.item(stage, body.get("shot"))
     n, mine = body.get("n"), film.state.setdefault(shot["id"], {}).setdefault(stage, {})
     if n is None:
         mine.pop("pick", None)
@@ -142,22 +143,23 @@ def pick(item_id: str, body: dict = Body(...)):
     return {"ok": True}
 
 
-EDITS = {"voice": ("text", 400), "picture": ("see", 600), "clip": ("move", 400), "sound": ("make_sound", 300)}
+EDITS = {"voice": ("text", 400), "place": ("place", 400), "view": None, "picture": ("see", 600), "clip": ("move", 400), "sound": ("make_sound", 300)}
 
 
 @api.post("/film/{item_id}/redo")
 def redo(item_id: str, body: dict = Body(...)):
     """Ask for more options, or change the description and start this step of the shot again."""
     film, stage = Film(item_id), body.get("stage")
-    shot = film.shot(body.get("shot"))
     if stage not in EDITS:
         raise Problem("Unknown step")
-    field, most = EDITS[stage]
-    value = text(body.get("text"), most, "description")
+    shot = film.item(stage, body.get("shot"))
+    field, most = EDITS[stage] or (None, 0)  # a camera view has no text of its own
+    value = field and text(body.get("text"), most, "description")
+    holder = shot["scene"] if stage == "place" else shot
     mine = film.state.setdefault(shot["id"], {}).setdefault(stage, {})
     mine.pop("pick", None)
-    if value != shot[field]:
-        shot[field] = value
+    if field and value != holder[field]:
+        holder[field] = value
         mine.pop("count", None)
         store.save("stories", film.story)
     else:
@@ -192,7 +194,7 @@ async def rough(item_id: str):
 
 # --- finishing and cleanup ----------------------------------------------------
 
-PARTS = {"voice": "Voice takes", "picture": "Pictures", "clip": "Sample clips", "sound": "Sound options", "big": "Enlarged clips"}
+PARTS = {"voice": "Voice takes", "place": "Backgrounds", "view": "Camera views", "picture": "Pictures", "clip": "Sample clips", "sound": "Sound options", "big": "Enlarged clips"}
 
 
 @api.get("/film/{item_id}/cleanup")

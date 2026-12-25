@@ -83,3 +83,5 @@ dialog.wide{width:min(1000px,calc(100vw - 32px))}
 .row.nowrap>small{white-space:nowrap}
 .frame.blank{aspect-ratio:auto;min-height:104px}
 .voiceover{background:var(--surface);gap:12px}
+@media(max-width:1400px){.steps{gap:0}.steps button{padding:4px 7px}.topbar b{max-width:150px}}
+@media(max-width:1250px){.steps button{padding:4px 5px;gap:3px;font-size:13px}}

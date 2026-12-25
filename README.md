@@ -5,6 +5,8 @@ It turns stored voices, characters and sounds plus a written story into a finish
 
 **Status:** the studio app (`studio/`) makes a video from a written story, with narration, off-screen lines and lip-sync. The first full trial is next. `stages/` holds the older command-line pilot.
 
+Each scene has one approved background. Every shot of the scene uses it, from the front or from another camera (left, right, above, below). Other cameras are real camera moves through the measured 3D shape of the picture, so objects keep their place.
+
 ## Needs
 
 - Windows 11, NVIDIA card with 8GB, 32GB RAM and a 32GB page file, about 80GB of free disk space
@@ -27,4 +29,4 @@ Tests: `uv run pytest`
 
 ## Licences of the models
 
-FLUX.2 Klein 9B and MMAudio are for non-commercial use only. Only clone a voice that is yours or that you have permission to use.
+FLUX.2 Klein 9B, MoGe and MMAudio are for non-commercial use only. Only clone a voice that is yours or that you have permission to use.

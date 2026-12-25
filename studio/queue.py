@@ -9,7 +9,7 @@ from lib import process as P
 from studio import timing
 from studio.store import Problem
 
-TYPES = ("practice", "voice", "sheet", "sound", "lines", "pictures", "clips", "effects", "final")
+TYPES = ("practice", "voice", "sheet", "sound", "lines", "places", "views", "pictures", "clips", "effects", "final")
 HELD = ("stopped", "paused")
 HISTORY = 30
 IDLE_CLOSE = 300  # close ComfyUI after this many quiet seconds, to give its memory back

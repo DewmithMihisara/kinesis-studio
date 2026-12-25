@@ -8,7 +8,7 @@ from lib import process as P
 from studio import audio, film as F
 from studio import mix, store, stories
 from studio.film import Film
-from studio.jobs import clips, effects, final, lines, pictures
+from studio.jobs import clips, effects, final, lines, pictures, places, views
 from studio.store import Problem
 from tests.test_studio import folders, queue  # noqa: F401
 
@@ -41,8 +41,8 @@ def make(film, stage, seconds=1.5):
         if stage == "voice":
             audio.ffmpeg("-f", "lavfi", "-i", f"sine={400 + n * 50}:d={seconds}", dest)
             P.write_json(dest.with_suffix(".json"), {"seconds": seconds, "match": 1, "heard": "", "too_long": False})
-        elif stage == "picture":
-            dest.write_bytes(f"picture {n}".encode())
+        elif stage in ("place", "view", "picture"):
+            dest.write_bytes(f"{stage} {shot['id']} {n}".encode())
         elif stage == "clip":
             rate = 25 if shot["speech"] == "on" else 16
             audio.ffmpeg("-f", "lavfi", "-i", f"testsrc2=s=832x480:r={rate}", "-frames:v", film.frames(shot), "-pix_fmt", "yuv420p", dest)
@@ -54,7 +54,7 @@ def make(film, stage, seconds=1.5):
 def approve_all(sid, *stages):
     for stage in stages:
         make(Film(sid), stage)
-        for s in Film(sid).shots:
+        for s in Film(sid).items(stage):
             if Film(sid).needs(s, stage):
                 stories.pick(sid, {"shot": s["id"], "stage": stage, "n": 1})
     return Film(sid)
@@ -91,7 +91,7 @@ def test_an_old_window_cannot_overwrite_newer_text(story):
 
 
 def test_only_the_changed_shot_is_made_again(story):
-    film = approve_all(story, "voice", "picture", "clip", "sound")
+    film = approve_all(story, *F.STAGES)
     assert all(film.approved(s) for s in F.STAGES)
     first, second, third = film.shots
     stories.redo(story, {"shot": first["id"], "stage": "picture", "text": "Mira on a boat"})
@@ -104,15 +104,55 @@ def test_only_the_changed_shot_is_made_again(story):
 
 
 def test_redo_with_the_same_text_adds_options(story):
-    film = approve_all(story, "voice", "picture")
+    film = approve_all(story, "voice", "place", "view", "picture")
     s = film.shots[0]
     stories.redo(story, {"shot": s["id"], "stage": "picture", "text": s["see"]})
     film = Film(story)
     assert [n for _, n in film.missing("picture")] == [5, 6] and film.current(s, "picture", 1)
 
 
+def test_one_background_is_used_by_every_shot_and_only_its_scene_is_remade(story):
+    s = store.get("stories", story)
+    s["scenes"].append({"place": "Market", "shots": [{"see": "Stalls", "move": "Flags wave"}, {"see": "Fruit", "move": "A cat walks"}]})
+    stories.save_story(story, s)
+    film = approve_all(story, *F.STAGES)
+    assert [x["camera"] for x in film.shots] == ["front", "left", "right", "front", "left"]
+    assert film.background(film.shots[0]) == film.picked(film.places[0], "place")
+    assert film.background(film.shots[1]).parent.name == film.places[0]["id"] + "_left"
+    stories.redo(story, {"shot": film.places[1]["id"], "stage": "place", "text": "Night market"})
+    film = Film(story)
+    assert [bool(film.picked(x, "picture")) for x in film.shots] == [True, True, True, False, False]
+    assert {x["id"] for x, _ in film.missing("place")} == {film.places[1]["id"]} and film.missing("view") == []
+    assert film.waits(film.shots[4], "picture") == "place" and stories.view(story)["places"][1]["place"] == "Night market"
+
+
+def test_changing_the_camera_remakes_only_that_picture(story):
+    film = approve_all(story, *F.STAGES)
+    s = store.get("stories", story)
+    s["scenes"][0]["shots"][2]["camera"] = "high"
+    stories.save_story(story, s)
+    film = Film(story)
+    assert [bool(film.picked(x, "picture")) for x in film.shots] == [True, True, False]
+    assert film.waits(film.shots[2], "picture") == "view" and [v["camera"] for v, _ in film.missing("view")] == ["high"]
+
+
+def test_another_version_of_a_view_needs_no_text(story):
+    film = approve_all(story, "place", "view")
+    stories.redo(story, {"shot": film.views[0]["id"], "stage": "view"})
+    assert [n for _, n in Film(story).missing("view")] == [2]
+
+
+def test_stories_written_before_cameras_still_open(story):
+    s = store.get("stories", story)
+    for shot in s["scenes"][0]["shots"]:
+        del shot["camera"]
+    store.save("stories", s)
+    assert [x["camera"] for x in stories.story(story)["story"]["scenes"][0]["shots"]] == ["front", "left", "right"]
+    assert len(Film(story).views) == 2
+
+
 def test_volume_and_order_do_not_remake_anything(story):
-    film = approve_all(story, "voice", "picture", "clip", "sound")
+    film = approve_all(story, *F.STAGES)
     stories.volume(story, {"shot": film.shots[2]["id"], "index": 0, "gain": -10})
     s = store.get("stories", story)
     s["scenes"][0]["shots"].reverse()
@@ -122,9 +162,12 @@ def test_volume_and_order_do_not_remake_anything(story):
 
 def test_job_plans_follow_the_approvals(story):
     p = {"id": story}
-    assert lines.plan(p) == [["line", 4]] and len(pictures.plan(p)) == 12
+    assert lines.plan(p) == [["line", 4]] and places.plan(p) == [["place", 1]] * 4
+    assert views.plan(p) == [] and pictures.plan(p) == []  # both wait for a background
+    approve_all(story, "place")
+    assert views.plan(p) == [["shape", 2], ["view", 1], ["view", 1]] and len(pictures.plan(p)) == 4  # the front shot needs no view
     assert clips.plan(p) == [] and effects.plan(p) == []
-    approve_all(story, "voice", "picture")
+    approve_all(story, "voice", "place", "view", "picture")
     assert [k for k, _ in clips.plan(p)] == ["clip", "clip", "talk"]
     with pytest.raises(Problem, match="Approve"):
         final.plan(p)
@@ -147,7 +190,7 @@ def probe(f, what, stream):
 
 
 def test_rough_cut_final_and_cleanup(story):
-    film = approve_all(story, "voice", "picture", "clip", "sound")
+    film = approve_all(story, *F.STAGES)
     rough = mix.rough(film)
     before = rough.stat().st_mtime_ns
     assert mix.rough(Film(story)).stat().st_mtime_ns == before  # reused when nothing changed
