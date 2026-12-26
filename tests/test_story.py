@@ -339,7 +339,7 @@ def test_suggested_cuts_use_what_is_in_the_hands(story):
                 text="Yo, yo, yo, they told me I needed a really good plan for all of today and tomorrow.")
     store.save("stories", s)
     more = stories.suggest(story, {"shot": shot["id"]})["shots"]
-    assert cuts.held(shot["see"]) == ["a half-eaten snack", "her phone"]
+    assert F.held(shot["see"]) == ["a half-eaten snack", "her phone"]
     assert len(more) == 2 and "snack" in more[0]["see"] and more[1]["lips"]
     s["scenes"][0]["shots"][2:2] = more
     assert stories.save_story(story, s)["problems"] == []
@@ -389,3 +389,24 @@ def test_the_face_picture_follows_the_mood_of_the_shot(story):
     (store.folder("characters", shot["characters"][0]) / "smirk.png").write_bytes(b"smirk")
     film = Film(story)
     assert film.refs(film.shots[1])[0][0].name == "smirk.png" and film.refs(film.shots[0])[0][1].name == "face.png"
+
+
+# --- music and sound on cuts ------------------------------------------------------
+
+def test_music_and_cut_sounds_are_mixed_in_and_change_only_the_video(fast):
+    film = approve_all(fast, *F.STAGES)
+    use = {s["id"]: film.picked(s, "clip") for s in film.shots}
+    before = mix.key(film, True, use)
+    s = store.get("stories", fast)
+    door = next(x["id"] for x in store.all_items("sounds") if x["name"] == "Door")
+    s.update(music=door, music_gain=-3, cut_sound=door)
+    stories.save_story(fast, s)
+    film = Film(fast)
+    assert all(film.approved(x) for x in F.STAGES) and mix.key(film, True, use) != before
+    length = mix.build(film, film.home / "m.mp4", use, False)
+    assert length == pytest.approx(sum(film.seconds(x) for x in film.shots))
+    assert [m["key"] for m in film.view()["music"]] == ["music_gain", "cut_gain"]
+    stories.volume(fast, {"story": "music_gain", "gain": -12})
+    assert store.get("stories", fast)["music_gain"] == -12
+    with pytest.raises(Problem, match="Still used by story"):
+        store.delete("sounds", door)

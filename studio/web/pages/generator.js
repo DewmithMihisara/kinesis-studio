@@ -119,7 +119,7 @@ async function studio(view, id, first) {
       }
     }
     if (step.id === 'clip' || step.id === 'sound') parts.push(h('div', { class: 'sub' }, h('h3', {}, 'Rough cut'), h('p', { class: 'small muted' }, 'All approved clips in order, with voices and the sounds approved so far.'), btn('Watch rough cut', act(watch), { ic: 'play', disabled: !film.approved.voice || !film.approved.clip })));
-    if (step.id === 'sound') parts.push(h('div', { class: 'sub' }, h('h3', {}, 'Volumes'), film.scenes.filter(x => x.background).map(x => volume(`Scene ${x.number}: ${x.background}`, x.gain, { scene: x.id })),
+    if (step.id === 'sound') parts.push(h('div', { class: 'sub' }, h('h3', {}, 'Volumes'), film.music.map(m => volume(m.key === 'music_gain' ? `Music: ${m.name}` : `On cuts: ${m.name}`, m.gain, { story: m.key })), film.scenes.filter(x => x.background).map(x => volume(`Scene ${x.number}: ${x.background}`, x.gain, { scene: x.id })),
       film.shots.flatMap(x => [...x.sounds.map((e, index) => volume(`Shot ${x.number}: ${e.name}`, e.gain, { shot: x.id, index })), x.stages.sound.needed && volume(`Shot ${x.number}: made sound`, x.gain, { shot: x.id })])));
     if (film.work) parts.push(h('div', { class: 'sub' }, h('small', { class: 'muted num' }, `Temporary parts of this story use ${bytes(film.work)}.`), h('div', {}, btn('Delete all generated parts', act(async () => {
       if (!await ask({ title: 'Delete all generated parts?', body: `Every take, picture, clip and sound made for this story is deleted (${bytes(film.work)}). The written story, your libraries and finished videos stay. It cannot be undone.`, ok: 'Delete parts', danger: true })) return;

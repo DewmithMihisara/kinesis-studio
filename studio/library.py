@@ -123,8 +123,8 @@ def tags(value):
 
 
 def group(value):
-    if value not in ("background", "effect"):
-        raise Problem("Choose background or effect.")
+    if value not in ("background", "effect", "music"):
+        raise Problem("Choose background, effect or music.")
     return value
 
 
@@ -141,7 +141,7 @@ def add_sound(source, name, kind, tag, loop):
     try:
         home.mkdir(parents=True)
         dest = home / "sound.flac"
-        level = "-24" if kind == "background" else "-20"
+        level = "-20" if kind == "effect" else "-24"
         audio.convert(source, dest, f"atrim=0:600,loudnorm=I={level}:TP=-2:LRA=11,aresample=44100", "-ac", "2",
                       "-sample_fmt", "s16")
         if kind == "background" and loop and audio.seconds(dest) >= 6:
@@ -160,6 +160,8 @@ def add_sound(source, name, kind, tag, loop):
 def describe_sound(body: dict = Body(...)):
     """A draft that the sound job fills with options."""
     prompt = text(body.get("prompt"), 300, "description")
+    if body.get("group") == "music":
+        raise Problem("The studio cannot make music. Upload music that you are allowed to use.")
     return store.create("sounds", name=text(body.get("name") or prompt, 80), group=group(body.get("group")),
                         tags=tags(body.get("tags")), prompt=prompt, source="generated", ready=False,
                         seconds_wanted=round(number(body.get("seconds", 4), 1, 8), 1), seed=random.randrange(10 ** 8))

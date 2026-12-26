@@ -1,4 +1,4 @@
-import { h, icon, btn, api, act, ask, head, section, field, seg, sheet, play, clock, bytes, toast, fill, many } from '../kit.js';
+import { h, icon, btn, api, act, ask, head, section, field, seg, sheet, play, clock, bytes, toast, fill, many, run } from '../kit.js';
 
 const FRAMING = [['wide', 'Wide, whole place'], ['medium', 'Medium, waist up'], ['close', 'Close-up, face'], ['side', 'From the side'], ['detail', 'Detail, hands or object'], ['behind', 'From behind']];
 const CAMERA = [['front', 'Front'], ['left', 'From the left'], ['right', 'From the right'], ['high', 'From above'], ['low', 'From below']];
@@ -102,6 +102,8 @@ async function builder(view, id) {
     fill(right, field('Narrator voice', choose([[null, 'Choose a voice'], ...voices.map(v => [v.id, v.name])], story.narrator, v => { story.narrator = v; })),
       h('div', { class: 'field' }, h('span', {}, 'Movement'), seg([['twos', 'Stepped'], ['smooth', 'Smooth']], story.motion, v => { story.motion = v; changed(); }), h('small', { class: 'muted' }, 'Stepped holds each drawing for two frames, like hand-drawn animation.')),
       h('div', { class: 'field' }, h('span', {}, 'Pace'), seg([['normal', 'Normal'], ['fast', 'Fast talk']], story.pace ?? 'normal', v => { story.pace = v; changed(); drawStory(); }), h('small', { class: 'muted' }, 'Fast talk removes the silence around lines and moves the camera. Changing the pace means recording the voices again.')),
+      h('div', { class: 'sub' }, h('h3', {}, 'Sound'), field('Music', choose([[null, 'None'], ...ok.filter(s => s.group === 'music').map(s => [s.id, s.name])], story.music, v => { story.music = v; drawStory(); }), 'Plays under the whole video and gets quieter when someone speaks. Upload music on the Sounds page.'), story.music && slider(story, 'music_gain'),
+        field('Sound on cuts', choose([[null, 'None'], ...ok.filter(s => s.group === 'effect').map(s => [s.id, s.name])], story.cut_sound, v => { story.cut_sound = v; drawStory(); }), 'Any effect, such as a soft whoosh. Plays when a new line starts.'), story.cut_sound && slider(story, 'cut_gain')),
       h('div', { class: 'field' }, h('span', {}, 'Background light'), seg([['yes', 'Same in every shot'], ['no', 'Redrawn']], story.steady ? 'yes' : 'no', v => { story.steady = v === 'yes'; changed(); drawStory(); }), h('small', { class: 'muted' }, 'The same: characters are placed on the approved background, which never changes. Changing this means making the pictures again.')));
   }
 
@@ -114,6 +116,10 @@ async function builder(view, id) {
       field('Where are we?', input(sc, 'place', { maxLength: 400, rows: 3, placeholder: 'A narrow street in an old harbour town, a red door on the left, barrels by the wall' }, 'textarea'), 'Name the objects you want to see. They keep their place in every shot.'), field('Time of day and light', input(sc, 'time', { maxLength: 60, placeholder: 'early morning, soft light' })));
     const bg = ok.find(s => s.id === sc.background);
     fill(right, h('div', { class: 'sub' }, field('Background sound', choose([[null, 'None'], ...ok.filter(s => s.group === 'background').map(s => [s.id, s.name])], sc.background, v => { sc.background = v; drawScene(); }), 'Plays under every shot of this scene.'),
+      !bg && sc.place && btn('Make a room sound', act(async () => {
+        const s = await api('sounds/describe', 'POST', { prompt: `Quiet background sound of this place, no speech, no music: ${sc.place}`.slice(0, 300), name: `Room: ${sc.place}`.slice(0, 80), group: 'background' });
+        await save(); await run('sound', { id: s.id }); toast('Three options are being made. Choose one on the Sounds page.');
+      }), { ic: 'sparkles' }),
       bg && [slider(sc, 'background_gain'), h('div', {}, play(`/media/sounds/${bg.id}/sound.flac`, 'Listen', { loop: true }))]),
     order(story.scenes, i, 'scene', `This also deletes its ${many(sc.shots.length, 'shot')}.`));
   }

@@ -91,6 +91,7 @@ def used_by(kind, item_id) -> list[str]:
                 "characters": lambda: any(item_id in s.get("characters", []) or item_id == s.get("speaker")
                                           for s in shots(story)) or item_id in story.get("characters", []),
                 "sounds": lambda: any(item_id == sc.get("background") for sc in story.get("scenes", []))
+                or item_id in (story.get("music"), story.get("cut_sound"))
                 or any(item_id == e.get("sound") for s in shots(story) for e in s.get("sounds", [])),
             }[kind]()
             if uses:

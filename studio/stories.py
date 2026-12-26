@@ -62,6 +62,8 @@ def clean(body, old) -> dict:
             "motion": pick_one(body.get("motion"), ("twos", "smooth"), "twos"),
             "pace": pick_one(body.get("pace"), F.PACES, "normal"),
             "look": words(body.get("look"), 800) or F.config()["looks"]["soft"]["scene"], "steady": bool(body.get("steady")),
+            "music": ident(body.get("music")), "music_gain": round(number(body.get("music_gain", 0), -30, 12)),
+            "cut_sound": ident(body.get("cut_sound")), "cut_gain": round(number(body.get("cut_gain", 0), -30, 12)),
             "scenes": [scene(sc) for sc in (body.get("scenes") or [])[:30]]})
 
 
@@ -187,6 +189,8 @@ def redo(item_id: str, body: dict = Body(...)):
 def volume(item_id: str, body: dict = Body(...)):
     s = store.get("stories", item_id)
     gain = round(number(body.get("gain"), -30, 12))
+    if body.get("story") in ("music_gain", "cut_gain"):
+        s[body["story"]] = gain
     for scene in s["scenes"]:
         if scene["id"] == body.get("scene"):
             scene["background_gain"] = gain

@@ -6,14 +6,7 @@ from studio import store
 from studio.store import Problem
 
 EACH = 1.5  # seconds per picture to aim for
-HELD = re.compile(r"\b(?:hold(?:s|ing)?|check(?:s|ing)?|carr(?:ies|ying)|eat(?:s|ing)?|drink(?:s|ing)?|us(?:es|ing)|grab(?:s|bing)?)\s+"
-                  r"((?:an?|the|his|her|their|its)\s+[^,.;]+?)(?=\s+(?:in|with|and|while|as|on|at|to|near|from|lower|higher|up|down)\b|[,.;]|$)", re.I)
 SHOES = re.compile(r"\b(?:[\w-]+ )?(?:sneakers|shoes|boots|trainers|sandals)\b", re.I)
-
-
-def held(text):
-    """Things the story says are in someone's hands."""
-    return list(dict.fromkeys(m.group(1) for m in HELD.finditer(text)))
 
 
 def suggest(story, shot):
@@ -39,7 +32,7 @@ def pictures(shot, who):
         return [{"framing": "wide", "see": "A quiet detail of the place", "move": "Light and dust move slowly"}]
     name, cast = who["name"], [who["id"]]
     things = [{"framing": "detail", "characters": cast, "see": f"{name}'s hand holds {t}, large in the picture",
-               "move": f"The fingers move a little. The hand keeps holding {t} the whole time"} for t in held(shot["see"])[:2]]
+               "move": f"The fingers move a little. The hand keeps holding {t} the whole time"} for t in F.held(shot["see"])[:2]]
     shoes = SHOES.search(shot["see"]) or SHOES.search(who.get("description", ""))
     if shoes:
         things.append({"framing": "detail", "characters": cast, "see": f"{name}'s {shoes.group(0)} on the floor, seen from low down, feet only",

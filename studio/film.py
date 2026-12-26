@@ -51,6 +51,14 @@ MOTION_STYLE = "The camera does not move. The background and every object in it 
 KEEP_PLACE = ("Reference image 1 is the finished background: keep it exactly as it is, the same camera, furniture, objects, colours and light, "
               "with nothing added, removed or moved")
 
+HELD = re.compile(r"\b(?:hold(?:s|ing)?|check(?:s|ing)?|carr(?:ies|ying)|eat(?:s|ing)?|drink(?:s|ing)?|us(?:es|ing)|grab(?:s|bing)?)\s+"
+                  r"((?:an?|the|his|her|their|its)\s+[^,.;]+?)(?=\s+(?:in|with|and|while|as|on|at|to|near|from|lower|higher|up|down)\b|[,.;]|$)", re.I)
+
+
+def held(text):
+    """Things the story says are in someone's hands."""
+    return list(dict.fromkeys(m.group(1) for m in HELD.finditer(text)))
+
 
 def config():
     return P.read_json(P.ROOT / "config" / "style.json")
@@ -109,6 +117,8 @@ def check(story) -> list[dict]:
         bad("Add at least one shot.")
     if any(s["speech"] == "narrator" for s in store.shots(story)) and story["narrator"] not in voices:
         bad("Choose a voice for the narrator.")
+    if any(story.get(k) and story[k] not in sounds for k in ("music", "cut_sound")):
+        bad("The music or the sound on cuts no longer exists. Choose another one in the story settings.")
     number = 0
     for n, scene in enumerate(story["scenes"], 1):
         if not scene["place"]:
@@ -314,7 +324,11 @@ class Film:
             speak = f"{self.people[self.speaker(shot)]['name']} speaks with clear, natural mouth movement. "
         else:
             speak = "Nobody speaks and mouths stay closed. " if shot["characters"] else ""
-        return f"{shot['move'].rstrip('.')}. {speak}{MOTION_STYLE}"
+        keep = ""
+        if self.steady and shot["characters"]:  # otherwise the video model lets things vanish from the hands
+            things = held(shot["see"])
+            keep = f"{' and '.join(things)[:1].upper()}{' and '.join(things)[1:]} stays in the hand and in view the whole time. " if things else ""
+        return f"{shot['move'].rstrip('.')}. {speak}{keep}{MOTION_STYLE}"
 
     # Keys: a file is current only while its key matches -------------------
 
@@ -324,7 +338,7 @@ class Film:
             sample = [] if not v or v.get("builtin") else [store.folder("voices", v["id"]) / "sample.wav"]
             if not v or not all(f.exists() for f in sample):
                 return None
-            return manifest.fingerprint("chatterbox", v["exaggeration"], v["cfg_weight"], shot["text"], n, *(["tight 1"] if self.fast else []), files=sample)
+            return manifest.fingerprint("chatterbox", v["exaggeration"], v["cfg_weight"], shot["text"], n, *(["tight 1", *(["lively"] if n % 2 == 0 else [])] if self.fast else []), files=sample)
         if stage == "picture":
             if any(not self.people.get(c, {}).get("ready") for c in {*shot["characters"], *([self.speaker(shot)] if self.talks(shot) else [])}):
                 return None
@@ -541,6 +555,8 @@ class Film:
                    "stages": {"place": self.options(p, "place")}} for p in self.places]
         views = [{"id": v["id"], "number": v["number"], "scene": v["scene"]["id"], "name": f"Scene {v['number']}, {CAMERAS[v['camera']][0].lower()}",
                   "place": v["scene"]["place"], "stages": {"view": self.options(v, "view")}} for v in self.views]
-        return {"story": {"id": self.id, "title": self.story["title"]}, "lead": LEAD, "scenes": scenes, "places": places, "views": views,
+        return {"story": {"id": self.id, "title": self.story["title"]}, "lead": LEAD,
+                "music": [{"key": k + "_gain", "name": names.get(self.story[k]), "gain": self.story.get(k + "_gain", 0)} for k in ["music"] if self.story.get(k)]
+                + [{"key": "cut_gain", "name": names.get(self.story["cut_sound"]), "gain": self.story.get("cut_gain", 0)}] * bool(self.story.get("cut_sound")), "scenes": scenes, "places": places, "views": views,
                 "work": store.size(self.home), "shots": shots, "problems": self.problems(),
                 "approved": {st: self.approved(st) for st in STAGES}}

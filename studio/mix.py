@@ -11,6 +11,7 @@ from studio.film import FPS, LEAD, Film
 
 LOUD = "loudnorm=I=-14:TP=-1.5:LRA=11"
 LOOK = "eq=contrast=1.03:saturation=1.04,noise=alls=3:allf=t"
+MUSIC, CUT = -9, -6
 BASE = {"background": -6, "effect": -3, "made": -4}  # before the person's own volume settings
 
 
@@ -28,7 +29,12 @@ def key(film: Film, final: bool, use: dict) -> str:
         if cut != [0, LEAD, None]:  # videos made before fast cuts keep their key
             facts[-1].append(cut)
     scenes = [[sc["background"], sc["background_gain"], len(sc["shots"])] for sc in film.story["scenes"]]
-    return manifest.fingerprint("mix-1", LOOK, LOUD, BASE, final, film.story["motion"], facts, scenes, files=files)
+    extra = []  # videos made without music keep their key
+    for name, gain in (("music", "music_gain"), ("cut_sound", "cut_gain")):
+        if film.story.get(name):
+            extra.append([name, film.story[name], film.story.get(gain, 0), MUSIC, CUT])
+            files.append(store.folder("sounds", film.story[name]) / "sound.flac")
+    return manifest.fingerprint("mix-1", LOOK, LOUD, BASE, final, film.story["motion"], facts, scenes, *extra, files=files)
 
 
 def camera(move, frames) -> str:
@@ -85,10 +91,17 @@ def build(film: Film, dest, use: dict, final: bool) -> float:
                 item, start = store.get("sounds", e["sound"]), min(e["at"], length - 0.2)
                 # An effect may ring on into the next shot, but not past the end of the video.
                 sound(store.folder("sounds", e["sound"]) / "sound.flac", at + start, BASE["effect"] + e["gain"], item["seconds"])
+            if film.story.get("cut_sound") and at and s["speech"] != "same":  # when a new line or picture starts, not at every cut
+                item = store.get("sounds", film.story["cut_sound"])
+                early = min(at, 0.12)
+                sound(store.folder("sounds", item["id"]) / "sound.flac", at - early, CUT + film.story.get("cut_gain", 0), item["seconds"])
             at += length
         if scene["background"]:
             sound(store.folder("sounds", scene["background"]) / "sound.flac", began, BASE["background"] + scene["background_gain"],
                   at - began, "-stream_loop", "-1", fade=min(0.6, (at - began) / 3))
+    if film.story.get("music"):
+        sound(store.folder("sounds", film.story["music"]) / "sound.flac", 0, MUSIC + film.story.get("music_gain", 0), at,
+              "-stream_loop", "-1", fade=min(1.2, at / 4))
     chain.append(f"{''.join(pictures)}concat=n={len(pictures)}:v=1:a=0{',' + LOOK if final else ''},format=yuv420p[v]")
     end = f"apad,atrim=0:{at:.3f}"
     chain.append(f"{''.join(voices)}amix=inputs={len(voices)}:normalize=0,{end}[voice]" if voices else

@@ -2,7 +2,7 @@ import { h, btn, api, act, head, section, field, seg, sheet, play, remove, run, 
 import { progressPanel } from '../live.js';
 
 const url = (s, f) => `/media/sounds/${s.id}/${f}.flac?v=${Math.round(s.updated)}`;
-const KIND = { background: 'Background', effect: 'Effect' };
+const KIND = { background: 'Background', effect: 'Effect', music: 'Music' };
 
 export default function sounds(view) {
   let all = [], show = 'all', find = '';
@@ -27,10 +27,10 @@ export default function sounds(view) {
       : btn('Make 3 new options', () => again(s), { ic: 'refresh-cw' }), btn('Delete', remove('sounds', s, s.name, load), { kind: 'ghost danger' })));
     return box;
   };
-  const kinds = (v, set) => seg([['effect', 'Effect'], ['background', 'Background']], v, set);
+  const kinds = (v, set, music) => seg([['effect', 'Effect'], ['background', 'Background'], ...(music ? [['music', 'Music']] : [])], v, set);
   function edit(s) {
     let g = s.group;
-    sheet({ title: 'Edit sound', body: [field('Name', h('input', { class: 'input', name: 'name', value: s.name, required: true })), kinds(g, v => { g = v; }),
+    sheet({ title: 'Edit sound', body: [field('Name', h('input', { class: 'input', name: 'name', value: s.name, required: true })), kinds(g, v => { g = v; }, true),
       field('Tags', h('input', { class: 'input', name: 'tags', value: s.tags.join(', ') }), 'Separate tags with commas.')],
     save: async f => { await api('sounds/' + s.id, 'PATCH', { name: f.name.value, tags: f.tags.value, group: g }); load(); } });
   }
@@ -40,10 +40,11 @@ export default function sounds(view) {
   }
   function upload() {
     let g = 'effect', file;
+    const rights = h('small', { class: 'muted', hidden: true }, 'Only use music you made or are allowed to use, also where you will share the video.');
     const label = h('small', { class: 'muted' }, 'Any common sound or video file.'), loop = h('label', { class: 'check', hidden: true }, h('input', { type: 'checkbox', name: 'loop', checked: true }), 'Blend the end into the start so it can repeat');
     const pick = h('input', { type: 'file', accept: 'audio/*,video/*', hidden: true, onchange: () => { file = pick.files[0]; if (file) { label.textContent = file.name; const n = d.querySelector('[name=name]'); n.value ||= file.name.replace(/\.\w+$/, ''); } } });
     const d = sheet({ title: 'Upload a sound', ok: 'Upload', body: [h('div', { class: 'drop' }, btn('Choose a file', () => pick.click(), { ic: 'upload' }), pick, label), field('Name', h('input', { class: 'input', name: 'name', required: true })),
-      kinds(g, v => { g = v; loop.hidden = v !== 'background'; }), loop, field('Tags', h('input', { class: 'input', name: 'tags', placeholder: 'rain, night' }))],
+      kinds(g, v => { g = v; loop.hidden = v !== 'background'; rights.hidden = v !== 'music'; }, true), rights, loop, field('Tags', h('input', { class: 'input', name: 'tags', placeholder: 'rain, night' }))],
     save: async f => { if (!file) throw new Error('Choose a file first.'); await api(`sounds/upload?${new URLSearchParams({ name: f.name.value, kind: g, tag: f.tags.value, loop: f.loop.checked })}`, 'POST', file); load(); } });
   }
   function make() {
@@ -55,8 +56,8 @@ export default function sounds(view) {
     save: async f => { const s = await api('sounds/describe', 'POST', { prompt: f.prompt.value, name: f.name.value, group: g, seconds: f.seconds.value, tags: f.tags.value }); load(); await run('sound', { id: s.id }); } });
   }
   view.append(head('volume-2', 'Sounds'), h('div', { class: 'page' }, progressPanel(j => j.type === 'sound'), drafts,
-    section('Sound library', 'Background sounds and effects for your stories.', h('div', { class: 'row' }, btn('Upload', upload, { ic: 'upload' }), btn('Generate sound', make, { kind: 'primary', ic: 'sparkles' })),
-      h('div', { class: 'row' }, seg([['all', 'All'], ['background', 'Backgrounds'], ['effect', 'Effects']], show, v => { show = v; draw(); }, true), h('span', { class: 'grow' }),
+    section('Sound library', 'Background sounds, effects and music for your stories.', h('div', { class: 'row' }, btn('Upload', upload, { ic: 'upload' }), btn('Generate sound', make, { kind: 'primary', ic: 'sparkles' })),
+      h('div', { class: 'row' }, seg([['all', 'All'], ['background', 'Backgrounds'], ['effect', 'Effects'], ['music', 'Music']], show, v => { show = v; draw(); }, true), h('span', { class: 'grow' }),
         h('input', { class: 'input', style: 'max-width:260px', type: 'search', placeholder: 'Search sounds', 'aria-label': 'Search sounds', oninput: e => { find = e.target.value; draw(); } })), grid)));
   whileOpen(grid, load);
   return load();
