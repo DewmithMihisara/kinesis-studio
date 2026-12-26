@@ -61,7 +61,7 @@ def clean(body, old) -> dict:
     return F.set_cameras({**old, "title": text(body.get("title"), 100, "title"), "narrator": ident(body.get("narrator")),
             "motion": pick_one(body.get("motion"), ("twos", "smooth"), "twos"),
             "pace": pick_one(body.get("pace"), F.PACES, "normal"),
-            "look": words(body.get("look"), 800) or F.config()["scene"],
+            "look": words(body.get("look"), 800) or F.config()["looks"]["soft"]["scene"], "steady": bool(body.get("steady")),
             "scenes": [scene(sc) for sc in (body.get("scenes") or [])[:30]]})
 
 
@@ -81,14 +81,15 @@ def stories():
 @api.post("/stories")
 def new_story(body: dict = Body(...)):
     voices = store.all_items("voices")
-    first = {"narrator": voices[-1]["id"] if voices else None, "scenes": [{"shots": [{}]}], **body}
+    first = {"narrator": voices[-1]["id"] if voices else None, "scenes": [{"shots": [{}]}], "steady": True, **body}
     return store.save("stories", clean(first, {"id": store.new_id()}))
 
 
 @api.get("/stories/{item_id}")
 def story(item_id: str):
     s = F.set_cameras(store.get("stories", item_id))
-    return {"story": s, "problems": Film(item_id).problems(), "limits": {"on": F.TALK_LIMIT, "other": 4.4, "tight": 4.8, "letters": F.LETTERS}}
+    return {"story": s, "problems": Film(item_id).problems(), "limits": {"on": F.TALK_LIMIT, "other": 4.4, "tight": 4.8, "letters": F.LETTERS},
+            "looks": [{"name": x["name"], "text": x["scene"]} for x in F.config()["looks"].values()]}
 
 
 @api.put("/stories/{item_id}")

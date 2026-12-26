@@ -345,3 +345,47 @@ def test_suggested_cuts_use_what_is_in_the_hands(story):
     assert stories.save_story(story, s)["problems"] == []
     with pytest.raises(Problem, match="already runs"):
         stories.suggest(story, {"shot": shot["id"]})
+
+
+# --- the same place and light in every shot --------------------------------------
+
+def test_a_character_is_placed_on_the_untouched_background(tmp_path):
+    from lib import comfy
+    from studio.jobs.pictures import WORKER
+    paths = {k: str(tmp_path / f"{k}.png") for k in ("picture", "mask", "background", "out")}
+    audio.ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180", "-frames:v", "1", paths["background"])
+    # the model made the whole place darker and drew a light box in the middle
+    audio.ffmpeg("-i", paths["background"], "-vf", "eq=brightness=-0.2,drawbox=120:40:80:140:0xDDAA88:fill", paths["picture"])
+    audio.ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180", "-vf", "drawbox=120:40:80:140:white:fill", "-frames:v", "1", paths["mask"])
+    P.write_json(tmp_path / "job.json", {**paths, "blur": 0, "floor": False})
+    subprocess.run([str(comfy.PYTHON), str(WORKER), str(tmp_path / "job.json")], check=True)
+
+    def pixels(name):
+        return subprocess.run(["ffmpeg", "-v", "error", "-i", paths[name], "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+    out, kept, drawn = pixels("out"), pixels("background"), pixels("picture")
+    row = lambda data, y, a, b: data[(y * 320 + a) * 3:(y * 320 + b) * 3]
+    assert all(row(out, y, 0, 118) == row(kept, y, 0, 118) and row(out, y, 203, 320) == row(kept, y, 203, 320) for y in range(180))
+    middle = (100 * 320 + 160) * 3
+    assert all(abs(a - b) < 45 for a, b in zip(out[middle:middle + 3], drawn[middle:middle + 3])) and out[middle] >= drawn[middle]
+
+
+def test_new_stories_keep_the_light_and_old_ones_change_only_when_asked(story):
+    film = approve_all(story, *F.STAGES)
+    assert film.steady and all(film.cut_out(s) for s in film.shots) and "dusk" not in film.story["look"]
+    s = store.get("stories", story)
+    del s["steady"]
+    store.save("stories", s)
+    old = Film(story)
+    assert not old.steady and not any(old.cut_out(s) for s in old.shots) and not old.approved("picture") and old.approved("place")
+
+
+def test_the_face_picture_follows_the_mood_of_the_shot(story):
+    s = store.get("stories", story)
+    shot = s["scenes"][0]["shots"][1]
+    shot["see"] = "Mira gives a slight smirk"
+    store.save("stories", s)
+    film = Film(story)
+    assert film.refs(film.shots[1])[0][0].name == "face.png"  # not drawn yet
+    (store.folder("characters", shot["characters"][0]) / "smirk.png").write_bytes(b"smirk")
+    film = Film(story)
+    assert film.refs(film.shots[1])[0][0].name == "smirk.png" and film.refs(film.shots[0])[0][1].name == "face.png"

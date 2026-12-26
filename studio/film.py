@@ -4,6 +4,7 @@ The story holds what the person wrote. Choices and approvals live in work/<story
 has a key made from everything that went into it. Change the text of one shot and only that shot's keys change.
 """
 import math
+import re
 
 from lib import graphs, manifest
 from lib import process as P
@@ -42,6 +43,10 @@ FRAMING = {
     "behind": ("Shot from behind: the back is towards the camera and the face is not visible", ("back", "three_quarter")),
 }
 CROP = {"wide": 1, "medium": 0.85, "close": 0.65, "side": 0.85, "detail": 0.45, "behind": 0.85}  # part of the background a shot shows
+BLUR = {"wide": 0, "medium": 2.5, "close": 6, "side": 2.5, "detail": 8, "behind": 2.5}  # how soft the place is behind the character
+# Which of the character's face pictures fits the words of a shot. The first match counts.
+MOODS = (("smirk", r"smirk|cocky|confident|raised eyebrow|eyebrow raised|cool|sly"), ("happy", r"smil|grin|laugh|happy|joy|cheer"),
+         ("worried", r"worr|scared|afraid|nervous|shock|surpris|sad"), ("determined", r"determined|angry|serious|focus|glare|stern"))
 MOTION_STYLE = "The camera does not move. The background and every object in it stay exactly in place. Consistent character design, smooth natural movement."
 KEEP_PLACE = ("Reference image 1 is the finished background: keep it exactly as it is, the same camera, furniture, objects, colours and light, "
               "with nothing added, removed or moved")
@@ -192,6 +197,7 @@ class Film:
         self.people = {c["id"]: c for c in store.all_items("characters")}
         self.shots = store.shots(self.story)
         self.fast, self._beats = self.story.get("pace") == "fast", {}
+        self.steady = bool(self.story.get("steady"))  # characters are placed on the untouched background
         self.scene_of = {s["id"]: sc for sc in self.story["scenes"] for s in sc["shots"]}
 
         self.places, self.views = [], []
@@ -259,7 +265,8 @@ class Film:
         files, who, two = [], [], len(shot["characters"]) > 1
         for cid in shot["characters"]:
             c = self.people[cid]
-            mine = [store.folder("characters", cid) / f"{v}.png" for v in FRAMING[shot["framing"]][1]]
+            views = [self.mood(cid, shot) if v == "face" else v for v in FRAMING[shot["framing"]][1]]
+            mine = [store.folder("characters", cid) / f"{v}.png" for v in views]
             at = f"reference images {len(files) + 2} and {len(files) + 3}"  # number 1 is the background
             files += mine
             who.append(f"{c['name']} is the character in {at}: {c['description']}")
@@ -270,6 +277,17 @@ class Film:
                     + "Leave out the plain studio background of those pictures. ")
         return files, text
 
+    def mood(self, cid, shot):
+        """The face picture that fits what this shot says, if it was drawn."""
+        if self.steady:
+            for name, words in MOODS:
+                if re.search(words, f"{shot['see']} {shot['move']}", re.I) and (store.folder("characters", cid) / f"{name}.png").exists():
+                    return name
+        return "face"
+
+    def cut_out(self, shot):
+        return self.steady and bool(shot["characters"])
+
     def picture_prompt(self, shot):
         talk = ""
         if self.talks(shot):
@@ -279,7 +297,7 @@ class Film:
             return f"{KEEP_PLACE}, except for this: {see}. {self.story['look']}"
         who = "one character" if len(shot["characters"]) == 1 else "two characters"
         return (f"Add {who} to reference image 1. {KEEP_PLACE}. {FRAMING[shot['framing']][0]}. {see}. {talk}"
-                f"The light of the place falls on them. {self.refs(shot)[1]}{self.story['look']}")
+                f"The light of the place falls on them{': ' + self.scene_of[shot['id']]['time'].rstrip('.') if self.steady else ''}. {self.refs(shot)[1]}{self.story['look']}")
 
     def place_prompt(self, place):
         scene = place["scene"]
@@ -312,7 +330,7 @@ class Film:
                 return None
             behind = self.background(shot)
             return behind and manifest.fingerprint("klein-9b-q4 on background", self.picture_prompt(shot), CROP[shot["framing"]], shot["seed"], n,
-                                                   files=[behind, *self.refs(shot)[0]])
+                                                   *(["placed 1", BLUR[shot["framing"]]] if self.cut_out(shot) else []), files=[behind, *self.refs(shot)[0]])
         if stage == "place":
             return manifest.fingerprint("klein-9b-q4", self.place_prompt(shot), shot["seed"], n) if shot["scene"]["place"] else None
         if stage == "view":

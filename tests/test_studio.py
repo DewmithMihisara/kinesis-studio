@@ -256,7 +256,7 @@ def test_character_from_picture_to_choice(web, tmp_path):
     ok = web.post(url + "/choose", json={"sheet": 2, "name": "Kai", "description": "red coat"})
     assert ok.json()["picked"] == 2
     assert sorted(f.name for f in home.iterdir()) == ["back.png", "face.png", "front.png", "item.json", "side.png"]
-    assert len(sheet.plan({"id": c["id"]})) == 4
+    assert len(sheet.plan({"id": c["id"]})) == 5
 
 
 def test_idle_comfyui_is_closed_only_when_nothing_uses_it(monkeypatch):

@@ -5,15 +5,17 @@ from studio import store
 
 SHEETS = 3
 FULL, FACE = (832, 1216), (1024, 1024)
+WHOLE = "the whole body from the top of the head to the soles of the shoes, small in the picture, with empty space above and below"
 SHEET = {
     "front": ("symmetrical front view like a character turnaround sheet, body and head squared straight at the camera, "
-              "arms relaxed at the sides, full body head to toe", FULL),
-    "side": ("strict side profile view facing left, arms relaxed at the sides, full body head to toe", FULL),
-    "back": ("straight back view, facing away from the camera, face not visible, full body head to toe", FULL),
+              "arms relaxed at the sides, " + WHOLE, FULL),
+    "side": ("strict side profile view facing left, arms relaxed at the sides, " + WHOLE, FULL),
+    "back": ("straight back view, facing away from the camera, face not visible, " + WHOLE, FULL),
     "face": ("close-up head and shoulders portrait facing the camera, calm neutral expression, mouth closed", FACE),
 }
 REST = {
-    "three_quarter": ("three-quarter view, body turned slightly to one side, relaxed standing pose, full body head to toe", FULL),
+    "smirk": ("close-up head and shoulders portrait facing the camera, confident smirk with one corner of the mouth up, one eyebrow raised", FACE),
+    "three_quarter": ("three-quarter view, body turned slightly to one side, relaxed standing pose, " + WHOLE, FULL),
     "happy": ("close-up head and shoulders portrait facing the camera, warm genuine smile, bright eyes", FACE),
     "worried": ("close-up head and shoulders portrait facing the camera, worried expression, eyebrows raised and drawn "
                 "together, lips slightly parted", FACE),
@@ -42,7 +44,8 @@ def plan(params):
 
 def prompt(c, view, redraw):
     what = {**SHEET, **REST}[view][0]
-    style = P.read_json(P.ROOT / "config" / "style.json")["style"] if c["look"] == "studio" else \
+    looks = P.read_json(P.ROOT / "config" / "style.json")["looks"]
+    style = looks[{"studio": "bold"}.get(c["look"], c["look"])]["style"] if c["look"] != "keep" else \
         "exactly the same drawing style, line work and colouring as the reference image"
     about = f": {c['description']}" if c.get("description") else ""
     keep = ("Redraw the person or creature in the reference images as an original animated film character"
@@ -69,7 +72,7 @@ def run(params, ctx):
             refs = [home / "front.png", home / "face.png"]
         names = [comfy.put(r, f"{c['id']}_{r.name}") for r in refs]
         with ctx.unit("image"):
-            r = comfy.run(graphs.klein(prompt(c, view, view == "front" and c["look"] == "studio"),
+            r = comfy.run(graphs.klein(prompt(c, view, view == "front" and c["look"] != "keep"),
                                        c["seed"] + (sheet or 0) * 100 + views.index(view), *SHEET.get(view, REST.get(view))[1],
                                        refs=names))
             comfy.take(r["files"], dest)

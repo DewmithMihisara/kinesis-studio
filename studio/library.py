@@ -1,5 +1,6 @@
 """Web routes for the voice, sound and character libraries."""
 import random
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -204,7 +205,7 @@ def new_character(body: dict = Body(...)):
     if body.get("permission") is not True:
         raise Problem("Confirm that you made these pictures, or have permission to use them.")
     look = body.get("look")
-    if look not in ("studio", "keep"):
+    if look not in ("studio", "soft", "keep"):
         raise Problem("Choose a look.")
     return store.create("characters", name="", description=" ".join(str(body.get("description") or "").split())[:600],
                         look=look, voice=None, ready=False, picked=None, pictures=0, seed=random.randrange(10 ** 8))
@@ -238,6 +239,21 @@ def more_sheets(item_id: str, body: dict = Body(...)):
         store.remove(f)
     c.update(description=" ".join(str(body.get("description") or "").split())[:600], seed=random.randrange(10 ** 8))
     return store.save("characters", c)
+
+
+@api.post("/characters/{item_id}/restyle")
+def restyle(item_id: str, body: dict = Body(...)):
+    """A new draft that starts from this character's own pictures. The character itself does not change."""
+    c = store.get("characters", item_id)
+    if not c.get("picked"):
+        raise Problem("Choose a sheet for this character first.")
+    if body.get("look") not in ("studio", "soft"):
+        raise Problem("Choose a look.")
+    made = store.create("characters", name=c["name"], description=" ".join(str(body.get("description") or c["description"]).split())[:600],
+                        look=body["look"], voice=c.get("voice"), ready=False, picked=None, pictures=2, seed=random.randrange(10 ** 8))
+    for n, view in enumerate(("front", "face"), 1):
+        shutil.copy(store.folder("characters", item_id) / f"{view}.png", store.folder("characters", made["id"]) / f"source_{n}.png")
+    return made
 
 
 def details(c, body):

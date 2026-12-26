@@ -38,6 +38,16 @@ def klein(prompt, seed, width=1024, height=1024, refs=(), steps=4, prefix="studi
     return g
 
 
+
+def cutout(graph, image=("decode", 0), prefix="studio/mask"):
+    """Adds a second output to a picture workflow: a mask of the people in it and what they hold (BiRefNet)."""
+    graph["cutter"] = _n("LoadBackgroundRemovalModel", bg_removal_name="birefnet.safetensors")
+    graph["cut"] = _n("RemoveBackground", bg_removal_model=["cutter", 0], image=list(image), resolution=1024)
+    graph["mask"] = _n("MaskToImage", mask=["cut", 0])
+    graph["save_mask"] = _n("SaveImage", images=["mask", 0], filename_prefix=prefix)
+    return graph
+
+
 def shape(image, prefix="studio/shape"):
     """Measures the 3D shape of a picture (MoGe) and saves it as a mesh."""
     return {

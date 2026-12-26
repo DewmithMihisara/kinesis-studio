@@ -96,11 +96,13 @@ async function builder(view, id) {
   function drawStory() {
     const total = shots().reduce((t, s) => t + guess(s), 0);
     fill(mid, notes, field('Title', input(story, 'title', { maxLength: 100, required: true, after: () => { title.textContent = story.title; } })),
-      field('Look of the pictures', input(story, 'look', { maxLength: 800, rows: 5 }, 'textarea'), 'Used for every picture. The studio look is filled in for you.'),
+      field('Look of the pictures', input(story, 'look', { maxLength: 800, rows: 5 }, 'textarea'), 'The drawing style of every picture. The light comes from the time of day of each scene.'),
+      h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fill in:'), data.looks.map(l => btn(l.name, () => { story.look = l.text; changed(); drawStory(); }, { disabled: story.look === l.text }))),
       h('p', { class: 'muted num' }, `${many(story.scenes.length, 'scene')}, ${many(shots().length, 'shot')}, about ${clock(total)} long.`));
     fill(right, field('Narrator voice', choose([[null, 'Choose a voice'], ...voices.map(v => [v.id, v.name])], story.narrator, v => { story.narrator = v; })),
       h('div', { class: 'field' }, h('span', {}, 'Movement'), seg([['twos', 'Stepped'], ['smooth', 'Smooth']], story.motion, v => { story.motion = v; changed(); }), h('small', { class: 'muted' }, 'Stepped holds each drawing for two frames, like hand-drawn animation.')),
-      h('div', { class: 'field' }, h('span', {}, 'Pace'), seg([['normal', 'Normal'], ['fast', 'Fast talk']], story.pace ?? 'normal', v => { story.pace = v; changed(); drawStory(); }), h('small', { class: 'muted' }, 'Fast talk removes the silence around lines and moves the camera. Changing the pace means recording the voices again.')));
+      h('div', { class: 'field' }, h('span', {}, 'Pace'), seg([['normal', 'Normal'], ['fast', 'Fast talk']], story.pace ?? 'normal', v => { story.pace = v; changed(); drawStory(); }), h('small', { class: 'muted' }, 'Fast talk removes the silence around lines and moves the camera. Changing the pace means recording the voices again.')),
+      h('div', { class: 'field' }, h('span', {}, 'Background light'), seg([['yes', 'Same in every shot'], ['no', 'Redrawn']], story.steady ? 'yes' : 'no', v => { story.steady = v === 'yes'; changed(); drawStory(); }), h('small', { class: 'muted' }, 'The same: characters are placed on the approved background, which never changes. Changing this means making the pictures again.')));
   }
 
   function drawScene() {

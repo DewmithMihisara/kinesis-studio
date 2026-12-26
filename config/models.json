@@ -22,6 +22,7 @@
     {"group": "lipsync", "repo": "Kijai/wav2vec2_safetensors", "file": "wav2vec2-chinese-base_fp16.safetensors", "to": "audio_encoders"},
     {"group": "lipsync", "repo": "Kijai/WanVideo_comfy", "file": "Lightx2v/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors", "to": "loras"},
     {"group": "place", "repo": "Comfy-Org/MoGe", "file": "geometry_estimation/moge_3_vitl_fp16.safetensors", "to": "geometry_estimation", "license": "non-commercial"},
+    {"group": "place", "repo": "Comfy-Org/BiRefNet", "file": "background_removal/birefnet.safetensors", "to": "background_removal"},
     {"group": "finish", "repo": "Comfy-Org/frame_interpolation", "file": "frame_interpolation/rife_v4.26.safetensors", "to": "frame_interpolation"},
     {"group": "finish", "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth", "sha256": "b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d", "file": "realesr-animevideov3.pth", "to": "upscale_models"},
     {"group": "sound", "repo": "Kijai/MMAudio_safetensors", "file": "mmaudio_large_44k_v2_fp16.safetensors", "to": "mmaudio", "license": "non-commercial"},

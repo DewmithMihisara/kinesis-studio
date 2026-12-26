@@ -1,5 +1,17 @@
 {
   "style": "Painterly 3D animated film character art, visible bold brush strokes, crisp ink-like contour lines, subtle halftone dots in the shadows, strong graphic shapes, warm key light with cool rim light, rich limited colour palette",
   "sheet": "single full body character, standing in a relaxed neutral pose, three-quarter view, head to toe fully visible, plain light grey studio background, no text",
-  "scene": "Cinematic frame from a painterly 3D animated film: visible bold brush strokes, crisp ink-like contour lines, subtle halftone dots in the shadows, strong graphic shapes, dusk palette of deep blue and violet with warm orange light, depth and atmosphere. No text, no captions, no border."
+  "scene": "Cinematic frame from a painterly 3D animated film: visible bold brush strokes, crisp ink-like contour lines, subtle halftone dots in the shadows, strong graphic shapes, dusk palette of deep blue and violet with warm orange light, depth and atmosphere. No text, no captions, no border.",
+  "looks": {
+    "soft": {
+      "name": "Soft cinematic",
+      "style": "Character from a modern painterly 3D animated feature film: soft rounded 3D forms, visible gouache brush texture in the shading, stylised proportions, expressive face, no black outlines, natural warm light with soft shadows, rich natural colours",
+      "scene": "Frame from a modern painterly 3D animated feature film: soft 3D forms with visible gouache brush texture, no black outlines, natural light with soft shadows, rich natural colours, cinematic depth. No text, no captions, no border."
+    },
+    "bold": {
+      "name": "Bold outlines",
+      "style": "Painterly 3D animated film character art, visible bold brush strokes, crisp ink-like contour lines, subtle halftone dots in the shadows, strong graphic shapes, warm key light with cool rim light, rich limited colour palette",
+      "scene": "Cinematic frame from a painterly 3D animated film: visible bold brush strokes, crisp ink-like contour lines, subtle halftone dots in the shadows, strong graphic shapes, depth and atmosphere. No text, no captions, no border."
+    }
+  }
 }
