@@ -9,6 +9,8 @@ Each scene has one approved background. Every shot of the scene uses it, from th
 
 A spoken line can run over several shots ("The line before keeps going"). Whisper finds the time of each word, and pictures change at word starts. The pace **Fast talk** removes the silence around lines and moves the camera. **Suggest cuts** adds pictures to one line with fixed rules.
 
+The look **Comic film** draws rounded 3D characters with strong coloured light. Its printed dots and shifted colours are calculated onto the finished video, so they never flicker. The framing **Action, wide lens** makes big poses near the camera with speed blur behind them. A talking shot first gets its movement and then its mouth, so hands keep hold of things.
+
 Music is uploaded, not generated. Only use music that you are allowed to use.
 
 ## Needs
