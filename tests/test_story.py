@@ -463,5 +463,5 @@ def test_an_action_shot_moves_the_camera_and_blurs_the_place(story):
     shot = film.shots[0]
     calm = film.clip_prompt(shot)
     shot["framing"] = "action"
-    assert "does not move" in calm and "camera flies" in film.clip_prompt(shot) and "wide lens" in film.picture_prompt(shot)
+    assert "does not move" in calm and "camera leans" in film.clip_prompt(shot) and "wide lens" in film.picture_prompt(shot)
     assert set(F.CROP) == set(F.BLUR) == set(F.FRAMING)

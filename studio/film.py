@@ -50,8 +50,8 @@ BLUR = {"wide": 0, "medium": 2.5, "close": 6, "side": 2.5, "detail": 8, "action"
 MOODS = (("smirk", r"smirk|cocky|confident|raised eyebrow|eyebrow raised|cool|sly"), ("happy", r"smil|grin|laugh|happy|joy|cheer"),
          ("worried", r"worr|scared|afraid|nervous|shock|surpris|sad"), ("determined", r"determined|angry|serious|focus|glare|stern"))
 MOTION_STYLE = "The camera does not move. The background and every object in it stay exactly in place. Consistent character design, smooth natural movement."
-ACTION_STYLE = ("The camera flies along with the movement and slowly rolls, the place rushes past with motion blur. "
-                "Consistent character design, dynamic cinematic action, big fast smooth movement.")
+ACTION_STYLE = ("The camera leans a little and comes slightly closer. It stays in the same place: the walls, windows, furniture and the bright coloured "
+                "light stay exactly the same the whole time. Consistent character design, dynamic full-body action, big fast smooth movement.")
 KEEP_PLACE = ("Reference image 1 is the finished background: keep it exactly as it is, the same camera, furniture, objects, colours and light, "
               "with nothing added, removed or moved")
 
