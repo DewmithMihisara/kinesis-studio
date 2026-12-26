@@ -1,7 +1,7 @@
 """Puts the drawn characters onto the untouched background. Runs in ComfyUI's Python, which has numpy and OpenCV.
 
 Usage: python place_worker.py job.json
-The job: {"picture", "mask", "background", "out", "blur", "floor"}. The picture model redraws the whole place when it adds a
+The job: {"picture", "mask", "background", "out", "blur", "floor", "rush"}. The picture model redraws the whole place when it adds a
 character, with other light each time. So only the character is taken from its picture. Its colours are moved by the same
 amount as the place changed, and with "floor" its shadow on the ground is kept.
 """
@@ -48,7 +48,17 @@ def ground(picture, background, mask):
     return 1 - near * (1 - np.clip(factor, 0.45, 1))
 
 
-def place(picture, mask, background, blur=0, floor=False):
+def rush(x, reach=0.14, steps=28):
+    """Speed blur that streams out from the middle. The middle itself stays sharp."""
+    h, w = x.shape[:2]
+    total = np.zeros_like(x)
+    for i in range(steps):
+        turn = cv2.getRotationMatrix2D((w / 2, h * 0.45), 0, 1 + reach * i / (steps - 1))
+        total += cv2.warpAffine(x, turn, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return total / steps
+
+
+def place(picture, mask, background, blur=0, floor=False, speed=False):
     picture, background = (x.astype(np.float32) / 255 for x in (picture, background))
     mask = np.clip((mask.astype(np.float32) / 255 - 0.08) / 0.84, 0, 1)
     if mask.mean() < 0.01:  # nobody was found, so keep what the model drew
@@ -64,6 +74,8 @@ def place(picture, mask, background, blur=0, floor=False):
         behind = behind * ground(picture, background, mask)[..., None]
     if blur:
         behind = soft(behind, blur * mask.shape[1] / 1248)
+    if speed:
+        behind = rush(behind)
     out = figure * mask[..., None] + behind * (1 - mask[..., None])
     return np.round(out * 255).clip(0, 255).astype(np.uint8)
 
@@ -71,5 +83,5 @@ def place(picture, mask, background, blur=0, floor=False):
 if __name__ == "__main__":
     job = json.load(open(sys.argv[1], encoding="utf-8"))
     read = lambda name, how=cv2.IMREAD_COLOR: cv2.imread(job[name], how)
-    done = place(read("picture"), read("mask", cv2.IMREAD_GRAYSCALE), read("background"), job.get("blur", 0), job.get("floor", False))
+    done = place(read("picture"), read("mask", cv2.IMREAD_GRAYSCALE), read("background"), job.get("blur", 0), job.get("floor", False), job.get("rush", False))
     cv2.imwrite(job["out"], done)

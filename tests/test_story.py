@@ -456,3 +456,12 @@ def test_a_tilted_camera_never_shows_past_the_picture(tmp_path):
     out = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=white:s=640x360:r=24:d=1", "-vf",
                           "drawbox=c=black:t=3" + mix.camera(["tilt", 1.19, 0.3, 12], 24), "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True)
     assert not out.stderr and len(out.stdout) == 24 * 640 * 360 and min(out.stdout) > 200
+
+
+def test_an_action_shot_moves_the_camera_and_blurs_the_place(story):
+    film = approve_all(story, "place", "view", "voice", "picture")
+    shot = film.shots[0]
+    calm = film.clip_prompt(shot)
+    shot["framing"] = "action"
+    assert "does not move" in calm and "camera flies" in film.clip_prompt(shot) and "wide lens" in film.picture_prompt(shot)
+    assert set(F.CROP) == set(F.BLUR) == set(F.FRAMING)

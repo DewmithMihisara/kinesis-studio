@@ -40,14 +40,18 @@ FRAMING = {
     "close": ("Close-up: very near the camera, the head and shoulders fill the height of the picture and are cut off at the chest by the bottom edge", ("face", "three_quarter")),
     "side": ("Medium shot in side view: large and near the camera, cut off at the waist by the bottom edge of the picture", ("side", "three_quarter")),
     "detail": ("Extreme close view of the hands and the object only, filling the picture. The face is outside the picture", ("front", "three_quarter")),
+    "action": ("Dynamic action shot with a very wide lens, very near to him or her and tilted: strong foreshortening, the body leans or leaps diagonally "
+               "across the picture, the nearest hand is very large in front of the camera, clothes fly in the wind, a pose full of energy", ("face", "front")),
     "behind": ("Shot from behind: the back is towards the camera and the face is not visible", ("back", "three_quarter")),
 }
-CROP = {"wide": 1, "medium": 0.85, "close": 0.65, "side": 0.85, "detail": 0.45, "behind": 0.85}  # part of the background a shot shows
-BLUR = {"wide": 0, "medium": 2.5, "close": 6, "side": 2.5, "detail": 8, "behind": 2.5}  # how soft the place is behind the character
+CROP = {"wide": 1, "medium": 0.85, "close": 0.65, "side": 0.85, "detail": 0.45, "action": 0.9, "behind": 0.85}  # part of the background a shot shows
+BLUR = {"wide": 0, "medium": 2.5, "close": 6, "side": 2.5, "detail": 8, "action": 1.5, "behind": 2.5}  # how soft the place is behind the character
 # Which of the character's face pictures fits the words of a shot. The first match counts.
 MOODS = (("smirk", r"smirk|cocky|confident|raised eyebrow|eyebrow raised|cool|sly"), ("happy", r"smil|grin|laugh|happy|joy|cheer"),
          ("worried", r"worr|scared|afraid|nervous|shock|surpris|sad"), ("determined", r"determined|angry|serious|focus|glare|stern"))
 MOTION_STYLE = "The camera does not move. The background and every object in it stay exactly in place. Consistent character design, smooth natural movement."
+ACTION_STYLE = ("The camera flies along with the movement and slowly rolls, the place rushes past with motion blur. "
+                "Consistent character design, dynamic cinematic action, big fast smooth movement.")
 KEEP_PLACE = ("Reference image 1 is the finished background: keep it exactly as it is, the same camera, furniture, objects, colours and light, "
               "with nothing added, removed or moved")
 
@@ -334,7 +338,7 @@ class Film:
         if self.steady and shot["characters"]:  # otherwise the video model lets things vanish from the hands
             things = held(shot["see"])
             keep = f"{' and '.join(things)[:1].upper()}{' and '.join(things)[1:]} stays in the hand and in view the whole time. " if things else ""
-        return f"{shot['move'].rstrip('.')}. {speak}{keep}{MOTION_STYLE}"
+        return f"{shot['move'].rstrip('.')}. {speak}{keep}{ACTION_STYLE if shot['framing'] == 'action' else MOTION_STYLE}"
 
     # Keys: a file is current only while its key matches -------------------
 

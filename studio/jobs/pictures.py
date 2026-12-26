@@ -51,7 +51,7 @@ def put_in_place(film, shot, files, dest):
     comfy.take([f for f in files if f.name.startswith("mask")], job["mask"])
     framed(film, shot, job["background"])
     todo = P.RUN / "place.json"
-    P.write_json(todo, {**{k: str(v) for k, v in job.items()}, "blur": BLUR[shot["framing"]], "floor": shot["framing"] == "wide"})
+    P.write_json(todo, {**{k: str(v) for k, v in job.items()}, "blur": BLUR[shot["framing"]], "floor": shot["framing"] == "wide", "rush": shot["framing"] == "action"})
     try:
         worker = P.launch([comfy.PYTHON, WORKER, todo], "Placing", stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         error = worker.communicate()[1]

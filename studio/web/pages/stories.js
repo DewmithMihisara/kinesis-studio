@@ -1,6 +1,6 @@
 import { h, icon, btn, api, act, ask, head, section, field, seg, sheet, play, clock, bytes, toast, fill, many, run } from '../kit.js';
 
-const FRAMING = [['wide', 'Wide, whole place'], ['medium', 'Medium, waist up'], ['close', 'Close-up, face'], ['side', 'From the side'], ['detail', 'Detail, hands or object'], ['behind', 'From behind']];
+const FRAMING = [['wide', 'Wide, whole place'], ['medium', 'Medium, waist up'], ['close', 'Close-up, face'], ['side', 'From the side'], ['detail', 'Detail, hands or object'], ['action', 'Action, wide lens'], ['behind', 'From behind']];
 const CAMERA = [['front', 'Front'], ['left', 'From the left'], ['right', 'From the right'], ['high', 'From above'], ['low', 'From below']];
 const SPEECH = [['none', 'No one, silent shot'], ['narrator', 'Narrator (voiceover)'], ['off', 'Character, off screen'], ['on', 'Character, lip-sync'], ['same', 'The line before keeps going']];
 const PUSH = [['auto', 'Automatic'], ['still', 'Still'], ['push', 'Slow push in'], ['punch', 'Punch in'], ['shake', 'Hand-held'], ['tilt', 'Tilted']];
@@ -166,7 +166,7 @@ async function builder(view, id) {
       const can = s.speech === 'on' ? ready.filter(c => s.characters.includes(c.id)) : ready;
       fill(who, field('Who speaks', choose(SPEECH.filter(x => x[0] !== 'same' || i > 0), s.speech, v => { s.speech = v; if (v === 'on') s.speaker = s.characters.includes(s.speaker) ? s.speaker : s.characters[0] || null; draw(); })),
         (s.speech === 'on' || s.speech === 'off') && field('Character', choose([[null, 'Choose a character'], ...can.map(c => [c.id, c.name])], s.speaker, v => { s.speaker = v; }), s.speech === 'on' && !can.length ? 'Put the character in the picture first, on the right.' : null),
-        s.speech === 'on' && s.framing !== 'close' && s.framing !== 'medium' && h('small', { style: 'color:var(--warn)' }, 'Lip-sync works best in a close-up or medium shot.'));
+        s.speech === 'on' && s.framing !== 'close' && s.framing !== 'medium' && s.framing !== 'action' && h('small', { style: 'color:var(--warn)' }, 'Lip-sync works best in a close-up or medium shot.'));
       say();
     };
     // A shot that shows more of an earlier line: which word it starts on, and whether the mouth is seen.
