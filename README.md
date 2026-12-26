@@ -5,7 +5,11 @@ It turns stored voices, characters and sounds plus a written story into a finish
 
 **Status:** the studio app (`studio/`) makes a video from a written story, with narration, off-screen lines and lip-sync. The first full trial is next. `stages/` holds the older command-line pilot.
 
-Each scene has one approved background. Every shot of the scene uses it, from the front or from another camera (left, right, above, below). Other cameras are real camera moves through the measured 3D shape of the picture, so objects keep their place.
+Each scene has one approved background. Every shot of the scene uses it, from the front or from another camera (left, right, above, below). Other cameras are real camera moves through the measured 3D shape of the picture, so objects keep their place. Characters are cut out of the picture the model draws and put on that untouched background, so the light is the same in every shot.
+
+A spoken line can run over several shots ("The line before keeps going"). Whisper finds the time of each word, and pictures change at word starts. The pace **Fast talk** removes the silence around lines and moves the camera. **Suggest cuts** adds pictures to one line with fixed rules.
+
+Music is uploaded, not generated. Only use music that you are allowed to use.
 
 ## Needs
 
