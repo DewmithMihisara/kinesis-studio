@@ -3,7 +3,7 @@ import { h, icon, btn, api, act, ask, head, section, field, seg, sheet, play, cl
 const FRAMING = [['wide', 'Wide, whole place'], ['medium', 'Medium, waist up'], ['close', 'Close-up, face'], ['side', 'From the side'], ['detail', 'Detail, hands or object'], ['behind', 'From behind']];
 const CAMERA = [['front', 'Front'], ['left', 'From the left'], ['right', 'From the right'], ['high', 'From above'], ['low', 'From below']];
 const SPEECH = [['none', 'No one, silent shot'], ['narrator', 'Narrator (voiceover)'], ['off', 'Character, off screen'], ['on', 'Character, lip-sync'], ['same', 'The line before keeps going']];
-const PUSH = [['auto', 'Automatic'], ['still', 'Still'], ['push', 'Slow push in'], ['punch', 'Punch in'], ['shake', 'Hand-held']];
+const PUSH = [['auto', 'Automatic'], ['still', 'Still'], ['push', 'Slow push in'], ['punch', 'Punch in'], ['shake', 'Hand-held'], ['tilt', 'Tilted']];
 // The same words the studio counts: a long dash also ends a word.
 const wordsOf = text => text.replace(/([—–…])(?=\S)/g, '$1 ').split(/\s+/).filter(Boolean);
 const newId = () => [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -97,10 +97,11 @@ async function builder(view, id) {
     const total = shots().reduce((t, s) => t + guess(s), 0);
     fill(mid, notes, field('Title', input(story, 'title', { maxLength: 100, required: true, after: () => { title.textContent = story.title; } })),
       field('Look of the pictures', input(story, 'look', { maxLength: 800, rows: 5 }, 'textarea'), 'The drawing style of every picture. The light comes from the time of day of each scene.'),
-      h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fill in:'), data.looks.map(l => btn(l.name, () => { story.look = l.text; changed(); drawStory(); }, { disabled: story.look === l.text }))),
+      h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fill in:'), data.looks.map(l => btn(l.name, () => { story.look = l.text; story.print = l.print; changed(); drawStory(); }, { disabled: story.look === l.text }))),
       h('p', { class: 'muted num' }, `${many(story.scenes.length, 'scene')}, ${many(shots().length, 'shot')}, about ${clock(total)} long.`));
     fill(right, field('Narrator voice', choose([[null, 'Choose a voice'], ...voices.map(v => [v.id, v.name])], story.narrator, v => { story.narrator = v; })),
       h('div', { class: 'field' }, h('span', {}, 'Movement'), seg([['twos', 'Stepped'], ['smooth', 'Smooth']], story.motion, v => { story.motion = v; changed(); }), h('small', { class: 'muted' }, 'Stepped holds each drawing for two frames, like hand-drawn animation.')),
+      h('div', { class: 'field' }, h('span', {}, 'Comic print'), seg([['yes', 'On'], ['no', 'Off']], story.print ? 'yes' : 'no', v => { story.print = v === 'yes'; changed(); }), h('small', { class: 'muted' }, 'Adds fine printed dots and slightly shifted colours to the final video. The pictures and samples show without it.')),
       h('div', { class: 'field' }, h('span', {}, 'Pace'), seg([['normal', 'Normal'], ['fast', 'Fast talk']], story.pace ?? 'normal', v => { story.pace = v; changed(); drawStory(); }), h('small', { class: 'muted' }, 'Fast talk removes the silence around lines and moves the camera. Changing the pace means recording the voices again.')),
       h('div', { class: 'sub' }, h('h3', {}, 'Sound'), field('Music', choose([[null, 'None'], ...ok.filter(s => s.group === 'music').map(s => [s.id, s.name])], story.music, v => { story.music = v; drawStory(); }), 'Plays under the whole video and gets quieter when someone speaks. Upload music on the Sounds page.'), story.music && slider(story, 'music_gain'),
         field('Sound on cuts', choose([[null, 'None'], ...ok.filter(s => s.group === 'effect').map(s => [s.id, s.name])], story.cut_sound, v => { story.cut_sound = v; drawStory(); }), 'Any effect, such as a soft whoosh. Plays when a new line starts.'), story.cut_sound && slider(story, 'cut_gain')),

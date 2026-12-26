@@ -25,14 +25,34 @@ def _unit(film, shot):
     return ["talk", sum(graphs.talk_windows(frames))] if film.talks(shot) else ["clip", frames]
 
 
+def _action(film, shot, n):
+    """(file, key) of the movement that a talking clip starts from."""
+    return film.home / shot["id"] / f"action_{n}.mp4", film.key(shot, "clip", n)
+
+
+def _moves(film, todo):
+    """Movement clips still to make. They use the other video model, so they are all made before the first lip-sync."""
+    return [(s, n) for s, n in todo if film.moves_first(s) and not manifest.current(*_action(film, s, n))]
+
+
 def plan(params):
     film, todo = _todo(params)
-    return [_unit(film, shot) for shot, _ in todo]
+    return [["clip", film.moves_first(shot)] for shot, _ in _moves(film, todo)] + [_unit(film, shot) for shot, _ in todo]
 
 
 def run(params, ctx):
     film, todo = _todo(params)
     lighter = False
+    first = _moves(film, todo)
+    for i, (shot, n) in enumerate(first, 1):
+        comfy.start([])
+        ctx.at(i, len(first), f"Movement of shot {film.shots.index(shot) + 1}")
+        still, frames = comfy.put(film.picked(shot, "picture"), f"{shot['id']}.png"), film.moves_first(shot)
+        with ctx.unit("clip", frames):
+            r = attempt(graphs.wan_i2v(still, film.move_prompt(shot), shot["seed"] + n, frames), [])
+            dest, key = _action(film, shot, n)
+            comfy.take(r["files"], dest, ".mp4")
+            manifest.mark(dest, key)
     for i, (shot, n) in enumerate(todo, 1):
         if film.talks(shot) and not lighter:
             comfy.stop()
@@ -43,13 +63,15 @@ def run(params, ctx):
         film.drop_stale(shot, "clip")
         still = comfy.put(film.picked(shot, "picture"), f"{shot['id']}.png")
         frames, seed, prompt = film.frames(shot), shot["seed"] + n, film.clip_prompt(shot)
+        action = _action(film, shot, n)[0]
         if film.talks(shot):
             driver = film.home / shot["id"] / "driver.wav"
             # The same recording, at the same moment, is used again in the mix. A shot may start in the middle of a line.
             at = film.voice_at(shot)
             place = f"adelay={round(at * 1000)}:all=1" if at >= 0 else f"atrim=start={-at:.4f},asetpts=PTS-STARTPTS"
             audio.ffmpeg("-i", film.voice_file(shot), "-af", f"{place},apad=whole_dur={frames / graphs.TALK_FPS + 1}", driver)
-            graph = graphs.lipsync(still, comfy.put(driver, f"{shot['id']}.wav"), prompt, seed, frames)
+            graph = graphs.lipsync(still, comfy.put(driver, f"{shot['id']}.wav"), prompt, seed, frames,
+                                   action=comfy.put(action, f"{shot['id']}_moves.mp4") if film.moves_first(shot) else None)
             driver.unlink()
         else:
             graph = graphs.wan_i2v(still, prompt, seed, frames)
@@ -60,6 +82,8 @@ def run(params, ctx):
                 raw = comfy.take(r["files"], dest.with_name("raw.mp4"), ".mp4")
                 steady(raw, dest)
                 raw.unlink()
+                for f in (action, action.with_name(action.name + ".key")):
+                    f.unlink(missing_ok=True)
             else:
                 comfy.take(r["files"], dest, ".mp4")
             manifest.mark(dest, film.key(shot, "clip", n))

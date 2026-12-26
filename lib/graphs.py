@@ -170,8 +170,11 @@ def talk_windows(frames):
     return windows
 
 
-def lipsync(image, audio, prompt, seed, frames, width=832, height=480, steps=4, shift=8.0, prefix="studio/talk"):
-    """InfiniteTalk on Wan 2.1: the picture speaks the audio file. 25 fps, which the audio timing depends on."""
+def lipsync(image, audio, prompt, seed, frames, width=832, height=480, steps=4, shift=8.0, prefix="studio/talk", action=None, change=0.8):
+    """InfiniteTalk on Wan 2.1: the picture speaks the audio file. 25 fps, which the audio timing depends on.
+
+    With action, a finished clip is the starting point and is changed only partly, so its movement stays and the mouth follows.
+    """
     g = {
         "clip": _n("CLIPLoaderGGUF", clip_name="umt5-xxl-encoder-Q5_K_M.gguf", type="wan"),
         "pos": _n("CLIPTextEncode", clip=["clip", 0], text=prompt),
@@ -189,7 +192,10 @@ def lipsync(image, audio, prompt, seed, frames, width=832, height=480, steps=4, 
         "shift": _n("ModelSamplingSD3", model=["lora", 0], shift=shift),
         "patch": _n("ModelPatchLoader", name="wan2.1_infiniteTalk_single_fp16.safetensors"),
     }
-    film = None
+    if action:
+        g["moves"] = _n("VHS_LoadVideo", video=action, force_rate=TALK_FPS, custom_width=width, custom_height=height, frame_load_cap=0,
+                        skip_first_frames=0, select_every_nth=1)
+    film, at = None, 0
     for i, length in enumerate(talk_windows(frames)):
         more = {"previous_frames": film} if film else {}
         g[f"talk{i}"] = _n("WanInfiniteTalkToVideo", mode="single_speaker", model=["shift", 0], model_patch=["patch", 0],
@@ -199,6 +205,11 @@ def lipsync(image, audio, prompt, seed, frames, width=832, height=480, steps=4, 
         g[f"sample{i}"] = _n("KSampler", model=[f"talk{i}", 0], positive=[f"talk{i}", 1], negative=[f"talk{i}", 2],
                              latent_image=[f"talk{i}", 3], seed=seed + i, steps=steps, cfg=1.0, sampler_name="euler",
                              scheduler="simple", denoise=1.0)
+        if action:
+            g[f"part{i}"] = _n("ImageFromBatch", image=["moves", 0], batch_index=at, length=length)
+            g[f"known{i}"] = _n("VAEEncode", pixels=[f"part{i}", 0], vae=["vae", 0])
+            g[f"sample{i}"]["inputs"].update(latent_image=[f"known{i}", 0], denoise=change)
+        at += length - TALK_OVERLAP
         g[f"decode{i}"] = _n("VAEDecode", samples=[f"sample{i}", 0], vae=["vae", 0])
         if film:
             g[f"new{i}"] = _n("ImageFromBatch", image=[f"decode{i}", 0], batch_index=TALK_OVERLAP, length=4096)

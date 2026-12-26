@@ -28,7 +28,7 @@ CAMERAS = {
 }
 SPEECH = ("none", "narrator", "off", "on", "same")  # "same": the line of an earlier shot keeps going over this picture
 PACES = ("normal", "fast")
-MOVES = ("auto", "still", "push", "punch", "shake")
+MOVES = ("auto", "still", "push", "punch", "shake", "tilt")
 EDGE = 0.04  # fast talk: seconds of picture before and after a line
 PRE = 0.25  # a clip in a fast cut is made a little longer at the start, so the cut lands on movement, not on a still picture
 SHORTEST = 0.4  # seconds a picture stays on screen, at least
@@ -362,7 +362,7 @@ class Film:
                 return None
             talk = self.talks(shot)
             return manifest.fingerprint("infinitetalk" if talk else "wan2.2-q4ks", self.clip_prompt(shot), self.frames(shot), shot["seed"], n,
-                                        *([self.voice_at(shot)] if talk and self.tight(shot) else []), files=[still] + ([voice] if talk else []))
+                                        *([self.voice_at(shot)] if talk and self.tight(shot) else []), *(["moves first 1", self.moves_first(shot)] if self.moves_first(shot) else []), files=[still] + ([voice] if talk else []))
         clip = self.picked(shot, "clip")
         return clip and manifest.fingerprint("mmaudio", shot["make_sound"], shot["seed"], n, files=[clip])
 
@@ -416,6 +416,19 @@ class Film:
         if shot["speech"] == "on":
             return math.ceil((LEAD + self.spoken(shot) + TAIL) * graphs.TALK_FPS)
         return manifest.frames_for(self.spoken(shot))
+
+    def moves_first(self, shot):
+        """Frames of the movement clip that a talking shot starts from, or None. Lip-sync alone lets the hands drop."""
+        if not self.steady or not self.talks(shot):
+            return None
+        windows = graphs.talk_windows(self.frames(shot))
+        length = sum(windows) - graphs.TALK_OVERLAP * (len(windows) - 1)
+        need = max(33, math.ceil(length / graphs.TALK_FPS * 16 / 4) * 4 + 1)
+        return need if need <= 81 else None  # the movement model makes at most 5 seconds
+
+    def move_prompt(self, shot):
+        name = self.people[self.speaker(shot)]["name"]
+        return self.clip_prompt(shot).replace(f"{name} speaks with clear, natural mouth movement.", f"{name} talks.")
 
     def seconds(self, shot):
         """How long the shot is seen."""
@@ -503,7 +516,7 @@ class Film:
             start = self.beats(shot)[shot["id"]][0]
             words = [round((self.lead_in(shot) + t - EDGE) * FPS) - start for t in self.words(self.lead(shot))[1]]
             at = min([w for w in words if 8 <= w <= frames - 8] or [at], key=lambda w: abs(w - frames / 2))
-        return [kind, {"push": 1.08, "punch": 1.22, "shake": 1.05}[kind], 0.3 if self.talks(shot) else 0.45, at]
+        return [kind, {"push": 1.08, "punch": 1.22, "shake": 1.05, "tilt": 1.19}[kind], 0.3 if self.talks(shot) else 0.45, at]
 
     def problems(self):
         """What the story still needs, and pictures that would have to stay longer than a clip can be."""

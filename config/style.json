@@ -3,6 +3,12 @@
   "sheet": "single full body character, standing in a relaxed neutral pose, three-quarter view, head to toe fully visible, plain light grey studio background, no text",
   "scene": "Cinematic frame from a painterly 3D animated film: visible bold brush strokes, crisp ink-like contour lines, subtle halftone dots in the shadows, strong graphic shapes, dusk palette of deep blue and violet with warm orange light, depth and atmosphere. No text, no captions, no border.",
   "looks": {
+    "comic": {
+      "name": "Comic film",
+      "print": true,
+      "style": "High-end 3D computer animated feature film character, fully rendered three-dimensional CG character with real volume: nose, lips and cheeks modelled in 3D, soft skin shading with subsurface glow, glossy detailed eyes, individually groomed hair and eyebrows, woven cloth texture. Stylised proportions with a long angular face and large expressive eyes. Silhouette edges are defined by light and colour contrast only, lineless. Clean soft studio light, rich saturated colours",
+      "scene": "High-end 3D computer animated feature film still, fully rendered three-dimensional CG characters with real volume: nose, lips and cheeks modelled in 3D, soft skin shading with subsurface glow, glossy detailed eyes, individually groomed hair and eyebrows, woven cloth texture. Stylised proportions with a long angular face and large expressive eyes. Silhouette edges are defined by light and colour contrast only, lineless. Bold cinematic light: saturated coloured rim light from both sides, deep violet and blue shadows, rich saturated colours, shallow depth of field, background softly painted in broad brush strokes. Posters and signs show pictures only, with no letters. No captions, no border."
+    },
     "soft": {
       "name": "Soft cinematic",
       "style": "Character from a modern painterly 3D animated feature film: soft rounded 3D forms, visible gouache brush texture in the shading, stylised proportions, expressive face, no black outlines, natural warm light with soft shadows, rich natural colours",

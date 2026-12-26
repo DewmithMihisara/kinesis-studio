@@ -207,7 +207,7 @@ def new_character(body: dict = Body(...)):
     if body.get("permission") is not True:
         raise Problem("Confirm that you made these pictures, or have permission to use them.")
     look = body.get("look")
-    if look not in ("studio", "soft", "keep"):
+    if look not in ("comic", "studio", "soft", "keep"):
         raise Problem("Choose a look.")
     return store.create("characters", name="", description=" ".join(str(body.get("description") or "").split())[:600],
                         look=look, voice=None, ready=False, picked=None, pictures=0, seed=random.randrange(10 ** 8))
@@ -249,7 +249,7 @@ def restyle(item_id: str, body: dict = Body(...)):
     c = store.get("characters", item_id)
     if not c.get("picked"):
         raise Problem("Choose a sheet for this character first.")
-    if body.get("look") not in ("studio", "soft"):
+    if body.get("look") not in ("comic", "studio", "soft"):
         raise Problem("Choose a look.")
     made = store.create("characters", name=c["name"], description=" ".join(str(body.get("description") or c["description"]).split())[:600],
                         look=body["look"], voice=c.get("voice"), ready=False, picked=None, pictures=2, seed=random.randrange(10 ** 8))

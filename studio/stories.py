@@ -62,6 +62,7 @@ def clean(body, old) -> dict:
             "motion": pick_one(body.get("motion"), ("twos", "smooth"), "twos"),
             "pace": pick_one(body.get("pace"), F.PACES, "normal"),
             "look": words(body.get("look"), 800) or F.config()["looks"]["soft"]["scene"], "steady": bool(body.get("steady")),
+            "print": bool(body.get("print")),
             "music": ident(body.get("music")), "music_gain": round(number(body.get("music_gain", 0), -30, 12)),
             "cut_sound": ident(body.get("cut_sound")), "cut_gain": round(number(body.get("cut_gain", 0), -30, 12)),
             "scenes": [scene(sc) for sc in (body.get("scenes") or [])[:30]]})
@@ -91,7 +92,7 @@ def new_story(body: dict = Body(...)):
 def story(item_id: str):
     s = F.set_cameras(store.get("stories", item_id))
     return {"story": s, "problems": Film(item_id).problems(), "limits": {"on": F.TALK_LIMIT, "other": 4.4, "tight": 4.8, "letters": F.LETTERS},
-            "looks": [{"name": x["name"], "text": x["scene"]} for x in F.config()["looks"].values()]}
+            "looks": [{"name": x["name"], "text": x["scene"], "print": x.get("print", False)} for x in F.config()["looks"].values()]}
 
 
 @api.put("/stories/{item_id}")

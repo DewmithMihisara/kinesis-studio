@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from lib import manifest
+from lib import comfy, graphs, manifest
 from lib import process as P
 from studio import audio, film as F
 from studio import cuts, mix, store, stories
@@ -170,7 +170,7 @@ def test_job_plans_follow_the_approvals(story):
     assert views.plan(p) == [["shape", 2], ["view", 1], ["view", 1]] and len(pictures.plan(p)) == 4  # the front shot needs no view
     assert clips.plan(p) == [] and effects.plan(p) == []
     approve_all(story, "voice", "place", "view", "picture")
-    assert [k for k, _ in clips.plan(p)] == ["clip", "clip", "talk"]
+    assert [k for k, _ in clips.plan(p)] == ["clip", "clip", "clip", "talk"]  # the first is the movement of the talking shot
     with pytest.raises(Problem, match="Approve"):
         final.plan(p)
     approve_all(story, "clip", "sound")
@@ -410,3 +410,49 @@ def test_music_and_cut_sounds_are_mixed_in_and_change_only_the_video(fast):
     assert store.get("stories", fast)["music_gain"] == -12
     with pytest.raises(Problem, match="Still used by story"):
         store.delete("sounds", door)
+
+
+# --- the comic film look ----------------------------------------------------------
+
+def test_a_talking_shot_starts_from_a_movement_clip(story):
+    film = approve_all(story, "place", "view", "voice", "picture")
+    shot = next(s for s in film.shots if film.talks(s))
+    frames = film.moves_first(shot)
+    assert frames and frames % 4 == 1 and 33 <= frames <= 81
+    assert frames / 16 >= film.frames(shot) / graphs.TALK_FPS
+    assert ["clip", frames] in clips.plan({"id": story}) and "mouth movement" not in film.move_prompt(shot)
+    s = store.get("stories", story)
+    s["steady"] = False
+    store.save("stories", s)
+    assert not any(Film(story).moves_first(x) for x in Film(story).shots)
+
+
+def test_the_print_changes_the_final_only(fast):
+    film = approve_all(fast, *F.STAGES)
+    use = {s["id"]: film.picked(s, "clip") for s in film.shots}
+    before = mix.key(film, True, use), mix.key(film, False, use)
+    s = store.get("stories", fast)
+    s["print"] = True
+    store.save("stories", s)
+    film = Film(fast)
+    assert all(film.approved(x) for x in F.STAGES)
+    assert mix.key(film, True, use) != before[0] and mix.key(film, False, use) == before[1]
+
+
+def test_the_print_keeps_length_and_sound_and_its_dots_stand_still(tmp_path):
+    plain, out = tmp_path / "plain.mp4", tmp_path / "out.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=0x804030:s=640x360:r=24:d=1", "-f", "lavfi", "-i", "sine=d=1",
+                    "-c:v", "libx264", "-crf", "10", "-c:a", "aac", "-shortest", str(plain)], check=True)
+    subprocess.run([str(comfy.PYTHON), str(mix.PRINTER), str(plain), str(out)], check=True)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+    size = 640 * 360
+    assert len(raw) == 24 * size and max(raw[:size]) - min(raw[:size]) > 8
+    assert sum(abs(a - b) for a, b in zip(raw[:size], raw[20 * size:21 * size])) / size < 1.5
+    kinds = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout
+    assert "audio" in kinds
+
+
+def test_a_tilted_camera_never_shows_past_the_picture(tmp_path):
+    out = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=white:s=640x360:r=24:d=1", "-vf",
+                          "drawbox=c=black:t=3" + mix.camera(["tilt", 1.19, 0.3, 12], 24), "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True)
+    assert not out.stderr and len(out.stdout) == 24 * 640 * 360 and min(out.stdout) > 200

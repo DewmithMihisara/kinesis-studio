@@ -47,16 +47,16 @@ export default async function characters(view) {
   const again = c => sheet({ title: 'Draw 3 new sheets', ok: 'Draw', body: [h('p', { class: 'muted' }, 'The current sheets will be deleted.'), field('What they look like', h('textarea', { name: 'description' }, c.description), HINT)],
     save: async f => { await api(`characters/${c.id}/again`, 'POST', { description: f.elements.description.value }); load(); await run('sheet', { id: c.id }); } });
 
-  const restyle = c => { let style = 'soft'; return sheet({ title: `Draw ${c.name} in another look`, ok: 'Draw 3 sheets', body: [h('p', { class: 'muted' }, `This makes a separate copy. ${c.name} stays as it is, in the library and in your stories.`),
-    h('div', { class: 'field' }, h('span', {}, 'Look'), seg([['soft', 'Soft cinematic'], ['studio', 'Bold outlines']], style, v => { style = v; })), field('What they look like', h('textarea', { name: 'description', required: true, maxLength: 600 }, c.description), HINT + ' Name the trousers and shoes too, so they can be shown.')],
+  const restyle = c => { let style = 'comic'; return sheet({ title: `Draw ${c.name} in another look`, ok: 'Draw 3 sheets', body: [h('p', { class: 'muted' }, `This makes a separate copy. ${c.name} stays as it is, in the library and in your stories.`),
+    h('div', { class: 'field' }, h('span', {}, 'Look'), seg([['comic', 'Comic film'], ['soft', 'Soft cinematic'], ['studio', 'Bold outlines']], style, v => { style = v; })), field('What they look like', h('textarea', { name: 'description', required: true, maxLength: 600 }, c.description), HINT + ' Name the trousers and shoes too, so they can be shown.')],
     save: async f => { const n = await api(`characters/${c.id}/restyle`, 'POST', { look: style, description: f.elements.description.value }); load(); await run('sheet', { id: n.id }); } }); };
 
   function add() {
-    let files = [], style = 'soft';
+    let files = [], style = 'comic';
     const previews = h('div', { class: 'row' }), pick = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: () => take(pick.files) });
     const take = list => { files = [...files, ...[...list].filter(f => f.type.startsWith('image/'))].slice(0, 3); previews.replaceChildren(...files.map((f, i) => { const src = URL.createObjectURL(f); return h('button', { type: 'button', class: 'mini', title: 'Remove', 'aria-label': 'Remove ' + f.name, onclick: () => { files.splice(i, 1); take([]); } }, h('img', { src, alt: '', onload: () => URL.revokeObjectURL(src) })); })); pick.value = ''; };
     const drop = h('div', { class: 'drop', ondragover: e => e.preventDefault(), ondrop: e => { e.preventDefault(); take(e.dataTransfer.files); } }, btn('Choose pictures', () => pick.click(), { ic: 'upload' }), pick, previews, h('small', { class: 'muted' }, 'Up to 3 pictures of the same character. A clear, full-body picture works best.'));
-    sheet({ title: 'New character', ok: 'Draw 3 sheets', body: [drop, h('div', { class: 'field' }, h('span', {}, 'Look'), seg([['soft', 'Soft cinematic'], ['studio', 'Bold outlines'], ['keep', "Keep the picture's look"]], style, v => { style = v; })),
+    sheet({ title: 'New character', ok: 'Draw 3 sheets', body: [drop, h('div', { class: 'field' }, h('span', {}, 'Look'), seg([['comic', 'Comic film'], ['soft', 'Soft cinematic'], ['studio', 'Bold outlines'], ['keep', "Keep the picture's look"]], style, v => { style = v; })),
       field('What they look like', h('textarea', { name: 'description', maxLength: 600 }), HINT + ' Optional now, but it helps.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'ok' }), 'I made these pictures, or have permission to use them, including from any real person shown.')],
     save: async f => {
