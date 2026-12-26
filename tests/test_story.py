@@ -465,3 +465,10 @@ def test_an_action_shot_moves_the_camera_and_blurs_the_place(story):
     shot["framing"] = "action"
     assert "does not move" in calm and "camera leans" in film.clip_prompt(shot) and "wide lens" in film.picture_prompt(shot)
     assert set(F.CROP) == set(F.BLUR) == set(F.FRAMING)
+
+
+def test_a_sound_shorter_than_three_seconds_can_be_saved(tmp_path):
+    raw, out = tmp_path / "raw.flac", tmp_path / "out.flac"
+    audio.ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=1.6:r=44100", raw)
+    audio.convert(raw, out, "loudnorm=I=-22:TP=-3:LRA=11,aresample=48000", "-ac", "2")
+    assert abs(audio.seconds(out) - 1.6) < 0.05

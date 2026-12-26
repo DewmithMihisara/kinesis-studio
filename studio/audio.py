@@ -48,8 +48,9 @@ def picture(source, dest: Path, most=1536):
 def convert(source, dest: Path, filters, *extra):
     """Decode anything FFmpeg knows into a clean file. The name and type of an upload are never trusted."""
     tmp = dest.with_name("part_" + dest.name)
+    # Below 3 seconds, loudnorm hands over everything in one block, which is too large for a FLAC file.
     try:
-        ffmpeg("-protocol_whitelist", "file", "-i", source, "-map", "0:a:0", "-map_metadata", "-1", "-af", filters, *extra, tmp)
+        ffmpeg("-protocol_whitelist", "file", "-i", source, "-map", "0:a:0", "-map_metadata", "-1", "-af", f"{filters},asetnsamples=4096:p=0", *extra, tmp)
     except RuntimeError:
         tmp.unlink(missing_ok=True)
         raise Problem("That file has no sound the studio can read.") from None
