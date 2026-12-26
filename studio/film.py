@@ -296,7 +296,8 @@ class Film:
         return "face"
 
     def cut_out(self, shot):
-        return self.steady and bool(shot["characters"])
+        """In a close view of a hand, the cut-out tool keeps the object and loses the hand, so that picture is used as it was drawn."""
+        return self.steady and bool(shot["characters"]) and shot["framing"] != "detail"
 
     def picture_prompt(self, shot):
         talk = ""
@@ -306,6 +307,11 @@ class Film:
         if not shot["characters"]:
             return f"{KEEP_PLACE}, except for this: {see}. {self.story['look']}"
         who = "one character" if len(shot["characters"]) == 1 else "two characters"
+        if self.steady and shot["framing"] == "detail":
+            return (f"Macro photograph style framing with a very shallow depth of field. {see}. The hands and the object are sharp and large. "
+                    "Everything behind them is reference image 1, which is completely out of focus: keep it as the same smooth blur, "
+                    "with no sharp edges and no recognisable objects in it. Only the hand and forearm are in the picture. Nobody stands in the background. "
+                    f"{self.refs(shot)[1]}{self.story['look']}")
         return (f"Add {who} to reference image 1. {KEEP_PLACE}. {FRAMING[shot['framing']][0]}. {see}. {talk}"
                 f"The light of the place falls on them{': ' + self.scene_of[shot['id']]['time'].rstrip('.') if self.steady else ''}. {self.refs(shot)[1]}{self.story['look']}")
 
@@ -338,13 +344,13 @@ class Film:
             sample = [] if not v or v.get("builtin") else [store.folder("voices", v["id"]) / "sample.wav"]
             if not v or not all(f.exists() for f in sample):
                 return None
-            return manifest.fingerprint("chatterbox", v["exaggeration"], v["cfg_weight"], shot["text"], n, *(["tight 1", *(["lively"] if n % 2 == 0 else [])] if self.fast else []), files=sample)
+            return manifest.fingerprint("chatterbox", v["exaggeration"], v["cfg_weight"], shot["text"], n, *(["tight 1", *(["lively 2"] if n % 2 == 0 else [])] if self.fast else []), files=sample)
         if stage == "picture":
             if any(not self.people.get(c, {}).get("ready") for c in {*shot["characters"], *([self.speaker(shot)] if self.talks(shot) else [])}):
                 return None
             behind = self.background(shot)
             return behind and manifest.fingerprint("klein-9b-q4 on background", self.picture_prompt(shot), CROP[shot["framing"]], shot["seed"], n,
-                                                   *(["placed 1", BLUR[shot["framing"]]] if self.cut_out(shot) else []), files=[behind, *self.refs(shot)[0]])
+                                                   *(["placed 1", BLUR[shot["framing"]]] if self.cut_out(shot) else ["soft place", BLUR["detail"]] if self.steady and shot["framing"] == "detail" else []), files=[behind, *self.refs(shot)[0]])
         if stage == "place":
             return manifest.fingerprint("klein-9b-q4", self.place_prompt(shot), shot["seed"], n) if shot["scene"]["place"] else None
         if stage == "view":

@@ -75,6 +75,7 @@ def behind(film, shot):
 
 def framed(film, shot, dest):
     """The background as this shot frames it: a closer shot shows a smaller part of it."""
+    soft = f",gblur=sigma={BLUR['detail']}" if film.steady and shot["framing"] == "detail" else ""  # the model draws straight onto it
     part = CROP[shot["framing"]]
     dest.parent.mkdir(parents=True, exist_ok=True)
-    audio.ffmpeg("-i", film.background(shot), "-vf", f"crop=iw*{part}:ih*{part}:(iw-ow)/2:(ih-oh)*0.4,scale={SIZE[0]}:{SIZE[1]}:flags=lanczos", "-frames:v", "1", dest)
+    audio.ffmpeg("-i", film.background(shot), "-vf", f"crop=iw*{part}:ih*{part}:(iw-ow)/2:(ih-oh)*0.4,scale={SIZE[0]}:{SIZE[1]}:flags=lanczos{soft}", "-frames:v", "1", dest)

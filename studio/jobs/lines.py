@@ -34,7 +34,7 @@ def run(params, ctx):
         raw.unlink(missing_ok=True)
         voice = film.voice_of(shot)
         if film.fast and n % 2 == 0:  # every second take of a fast story has more energy
-            more = min(1, voice["exaggeration"] + 0.3)
+            more = min(1, voice["exaggeration"] + 0.2)
             voice = {**voice, "exaggeration": more, "cfg_weight": round(0.55 - 0.3 * more, 2)}
         items.append(speech.line(voice, shot["text"], shot["seed"] % 100000 + n, raw))
     ctx.at(1, len(todo), "Recording")
