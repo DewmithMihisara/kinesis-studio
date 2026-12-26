@@ -1,5 +1,6 @@
 """Sound helpers built on FFmpeg: cleaning voice samples, loops, lengths and word checks."""
 import difflib
+import json
 import os
 import re
 import subprocess
@@ -12,6 +13,10 @@ WHISPER = P.ROOT / "tools" / "voice-models" / "whisper"
 _EDGE = "silenceremove=start_periods=1:start_threshold=-45dB:start_silence={}"
 # Trim the silence at both ends, keep a short natural tail, and even out the volume.
 TRIM = f"{_EDGE.format(0.05)},areverse,{_EDGE.format(0.15)},areverse,loudnorm=I=-18:TP=-2:LRA=7,aresample=48000"
+
+# For fast talk: hardly any silence at the ends, and no pause inside the line longer than a short breath.
+TIGHT = (f"{_EDGE.format(0.02)},areverse,{_EDGE.format(0.05)},areverse,"
+         "silenceremove=stop_periods=-1:stop_duration=0.15:stop_threshold=-40dB:stop_silence=0.1,loudnorm=I=-18:TP=-2:LRA=7,aresample=48000")
 
 
 def ffmpeg(*args, cwd=None):
@@ -79,16 +84,50 @@ def words(text):
     return re.sub(r"[^a-z' ]", " ", text.lower()).split()
 
 
-def heard(wav: Path) -> str:
-    """Write down what is said, with the Whisper model built into FFmpeg."""
+def _whisper(wav: Path, options="") -> str:
+    """What the Whisper model built into FFmpeg writes about a recording."""
     # FFmpeg filters cannot take a drive letter easily, so run beside the model and use plain names.
     out = WHISPER / f"heard_{os.getpid()}.txt"
     out.unlink(missing_ok=True)
     ffmpeg("-i", Path(wav).resolve(), "-af", "apad=pad_dur=1,whisper=model=ggml-base.en.bin:language=en:queue=20:use_gpu=0:"
-           f"destination={out.name}", "-f", "null", "-", cwd=WHISPER)
+           f"{options}destination={out.name}", "-f", "null", "-", cwd=WHISPER)
     text = out.read_text(encoding="utf-8") if out.exists() else ""
     out.unlink(missing_ok=True)
-    return " ".join(text.split())
+    return text
+
+
+def heard(wav: Path) -> str:
+    return " ".join(_whisper(wav).split())
+
+
+def split_words(text):
+    """The words of a line as the page shows them. A long dash also ends a word."""
+    return re.sub(r"([\u2014\u2013\u2026])(?=\S)", r"\1 ", text).split()
+
+
+def word_times(text, wav) -> list[float]:
+    """The second at which each written word starts. Words that were not recognised are placed between their neighbours."""
+    said = [json.loads(row) for row in _whisper(wav, "format=json:max_len=1:").splitlines() if row.strip()]
+    plain = lambda w: re.sub(r"[^a-z0-9]", "", w.lower())
+    mine, length = split_words(text), seconds(wav)
+    known = {0: 0.0, len(mine): length}
+    pairs = difflib.SequenceMatcher(None, [plain(w) for w in mine], [plain(s["text"]) for s in said], autojunk=False)
+    for a, b, size in pairs.get_matching_blocks():
+        for k in range(size):
+            at = said[b + k]["start"] / 1000
+            if a + k and plain(mine[a + k]) and at < length - 0.12 * (len(mine) - a - k):  # a time too close to the end is a mistake
+                known[a + k] = at
+    return fill_times(mine, known)
+
+
+def fill_times(words, known) -> list[float]:
+    """Spread the words between known times by their number of letters."""
+    out, marks = [], sorted(known)
+    for a, b in zip(marks, marks[1:]):
+        begin, end = known[a], max(known[a], known[b])
+        size = [len(w) + 1 for w in words[a:b]]
+        out += [round(begin + (end - begin) * sum(size[:k]) / sum(size), 3) for k in range(b - a)]
+    return out
 
 
 def match(text, wav):

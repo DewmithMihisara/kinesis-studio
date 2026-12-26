@@ -2,7 +2,6 @@
 from lib import comfy, graphs, manifest
 from lib import process as P
 from studio import audio, store
-from studio.film import LEAD
 from studio.jobs.lines import ready
 
 
@@ -18,12 +17,12 @@ def title(params):
 def _todo(params):
     film = ready(params)
     # Lip-sync shots go last, so the video model is swapped only once.
-    return film, sorted(film.missing("clip", params.get("shot")), key=lambda t: t[0]["speech"] == "on")
+    return film, sorted(film.missing("clip", params.get("shot")), key=lambda t: film.talks(t[0]))
 
 
 def _unit(film, shot):
     frames = film.frames(shot)
-    return ["talk", sum(graphs.talk_windows(frames))] if shot["speech"] == "on" else ["clip", frames]
+    return ["talk", sum(graphs.talk_windows(frames))] if film.talks(shot) else ["clip", frames]
 
 
 def plan(params):
@@ -35,7 +34,7 @@ def run(params, ctx):
     film, todo = _todo(params)
     lighter = False
     for i, (shot, n) in enumerate(todo, 1):
-        if shot["speech"] == "on" and not lighter:
+        if film.talks(shot) and not lighter:
             comfy.stop()
             lighter = True
         args = TALK_ARGS if lighter else []
@@ -44,11 +43,12 @@ def run(params, ctx):
         film.drop_stale(shot, "clip")
         still = comfy.put(film.picked(shot, "picture"), f"{shot['id']}.png")
         frames, seed, prompt = film.frames(shot), shot["seed"] + n, film.clip_prompt(shot)
-        if shot["speech"] == "on":
+        if film.talks(shot):
             driver = film.home / shot["id"] / "driver.wav"
-            # The same recording, with the same lead-in, is used again in the mix.
-            audio.ffmpeg("-i", film.picked(shot, "voice"), "-af",
-                         f"adelay={round(LEAD * 1000)}:all=1,apad=whole_dur={frames / graphs.TALK_FPS + 1}", driver)
+            # The same recording, at the same moment, is used again in the mix. A shot may start in the middle of a line.
+            at = film.voice_at(shot)
+            place = f"adelay={round(at * 1000)}:all=1" if at >= 0 else f"atrim=start={-at:.4f},asetpts=PTS-STARTPTS"
+            audio.ffmpeg("-i", film.voice_file(shot), "-af", f"{place},apad=whole_dur={frames / graphs.TALK_FPS + 1}", driver)
             graph = graphs.lipsync(still, comfy.put(driver, f"{shot['id']}.wav"), prompt, seed, frames)
             driver.unlink()
         else:

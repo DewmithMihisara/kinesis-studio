@@ -43,7 +43,7 @@ def record(items, on_line=lambda done: None):
         raise RuntimeError("The voice tool failed. Details are in run/voice.log.")
 
 
-def finish(raw: Path, dest: Path) -> float:
-    audio.convert(raw, dest, audio.TRIM, "-ac", "1")
+def finish(raw: Path, dest: Path, tight=False) -> float:
+    audio.convert(raw, dest, audio.TIGHT if tight else audio.TRIM, "-ac", "1")
     raw.unlink()
     return round(audio.seconds(dest), 2)

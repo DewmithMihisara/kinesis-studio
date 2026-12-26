@@ -82,7 +82,6 @@ async function studio(view, id, first) {
   }
   // What this row still needs from an earlier step.
   const waiting = s => { const w = s.stages[step.id].waits; return w && `Approve ${{ place: 'the background of this scene', view: 'this camera angle' }[w] ?? 'this shot'} in ${STEPS.find(x => x.id === w).name} first.`; };
-  const voiceOf = s => { const v = s.stages.voice; return v.needed && v.options.find(o => o.n === v.pick); };
 
   // Plays a silent clip together with its voice or sound.
   function duo(clipOption, tracks) {
@@ -93,7 +92,7 @@ async function studio(view, id, first) {
     for (const e of ['pause', 'seeking', 'ended', 'emptied']) video.addEventListener(e, quiet);
     return h('div', { class: 'frame' }, video);
   }
-  const clip = (s, o) => { const v = voiceOf(s); return duo(o, [{ url: v && src(v), at: film.lead }]); };
+  const clip = (s, o) => duo(o, [{ url: s.voice && src(s.voice), at: s.voice?.starts }]);
   const together = (s, o) => { const c = s.stages.clip.options.find(x => x.n === s.stages.clip.pick); return c ? duo(c, [{ url: src(o), at: 0 }]) : play(src(o)); };
   const large = o => { const d = h('dialog', { class: 'wide', onclose: () => d.remove() }, h('form', { method: 'dialog' }, h('img', { src: src(o), alt: '', style: 'width:100%;border-radius:8px' }), h('div', { class: 'row' }, h('button', { class: 'btn large' }, 'Close')))); document.body.append(d); d.showModal(); };
 

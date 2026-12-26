@@ -12,7 +12,7 @@ def title(params):
 
 def _big(film, shot):
     clip = film.picked(shot, "clip")
-    return film.home / shot["id"] / "big.mp4", manifest.fingerprint("esrgan-1", shot["speech"] == "on", files=[clip])
+    return film.home / shot["id"] / "big.mp4", manifest.fingerprint("esrgan-1", film.talks(shot), files=[clip])
 
 
 def _film(params):
@@ -35,7 +35,7 @@ def run(params, ctx):
         ctx.at(i, len(todo), f"Enlarging shot {film.shots.index(shot) + 1}")
         dest, key = _big(film, shot)
         with ctx.unit("upscale", film.frames(shot)):
-            r = comfy.run(graphs.finish(comfy.put(film.picked(shot, "clip"), f"{shot['id']}.mp4"), between=shot["speech"] != "on"))
+            r = comfy.run(graphs.finish(comfy.put(film.picked(shot, "clip"), f"{shot['id']}.mp4"), between=not film.talks(shot)))
             comfy.take(r["files"], dest, ".mp4")
             manifest.mark(dest, key)
     if todo:

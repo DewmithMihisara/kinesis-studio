@@ -24,8 +24,27 @@ def key(film: Film, final: bool, use: dict) -> str:
         parts += [store.folder("sounds", e["sound"]) / "sound.flac" for e in s["sounds"]]
         files += [p for p in parts if p]
         facts.append([s["id"], s["speech"], s["sounds"], s["make_gain"], film.seconds(s), [bool(p) for p in parts]])
+        cut = [film.offset(s), film.lead_in(s), film.camera_move(s)]
+        if cut != [0, LEAD, None]:  # videos made before fast cuts keep their key
+            facts[-1].append(cut)
     scenes = [[sc["background"], sc["background_gain"], len(sc["shots"])] for sc in film.story["scenes"]]
     return manifest.fingerprint("mix-1", LOOK, LOUD, BASE, final, film.story["motion"], facts, scenes, files=files)
+
+
+def camera(move, frames) -> str:
+    """A camera move over the finished picture. The perspective filter moves by parts of a pixel, so it does not shake."""
+    if not move:
+        return ""
+    kind, zoom, high, at = move
+    # share: how much of the picture's edge is cut away at this frame. The room goes left and right, above and below.
+    full = 1 - 1 / zoom
+    share = {"push": f"{full:.5f}*on/{max(1, frames)}", "punch": f"{full:.5f}*gte(on,{at})", "shake": f"{full:.5f}"}[kind]
+    x = "0.5" if kind != "shake" else "(0.5+0.22*sin(on/11)+0.12*sin(on/4.3))"
+    y = str(high) if kind != "shake" else f"({high}+0.2*sin(on/9+1)+0.1*sin(on/5.1))"
+    left, top = f"W*{share}*{x}", f"H*{share}*{y}"
+    right, low = f"{left}+W*(1-{share})", f"{top}+H*(1-{share})"
+    return (f",perspective=x0='{left}':y0='{top}':x1='{right}':y1='{top}':x2='{left}':y2='{low}':x3='{right}':y3='{low}'"
+            ":interpolation=cubic:eval=frame")
 
 
 def build(film: Film, dest, use: dict, final: bool) -> float:
@@ -47,17 +66,18 @@ def build(film: Film, dest, use: dict, final: bool) -> float:
         began = at
         for s in scene["shots"]:
             sid, frames = s["id"], round(film.seconds(s) * FPS)
-            length, talk = frames / FPS, s["speech"] == "on"
+            length, talk = frames / FPS, film.talks(s)
             # Stepped motion holds each drawing for two frames. For lip-sync, take the middle of that time, not its start.
             hold = f"{'trim=start_frame=1,setpts=PTS-STARTPTS,' if talk else ''}fps=12:round=down,fps={FPS}," \
                 if film.story["motion"] == "twos" else ""
+            skip = f"trim=start_frame={round(film.offset(s) * FPS)},setpts=PTS-STARTPTS," if film.offset(s) else ""
             i = add(use[sid])
-            chain.append(f"[{i}:v]fps={FPS},{hold}{size},tpad=stop_mode=clone:stop=12,trim=end_frame={frames},setpts=PTS-STARTPTS,"
+            chain.append(f"[{i}:v]fps={FPS},{skip}{hold}{size}{camera(film.camera_move(s), frames)},tpad=stop_mode=clone:stop=12,trim=end_frame={frames},setpts=PTS-STARTPTS,"
                          f"setsar=1,settb=1/{FPS},format=yuv420p[p{sid}]")
             pictures.append(f"[p{sid}]")
             if film.needs(s, "voice"):
                 i = add(film.picked(s, "voice"))
-                chain.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,adelay={round((at + LEAD) * 1000)}:all=1[v{sid}]")
+                chain.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,adelay={round((at + film.lead_in(s)) * 1000)}:all=1[v{sid}]")
                 voices.append(f"[v{sid}]")
             if film.needs(s, "sound") and film.picked(s, "sound"):
                 sound(film.picked(s, "sound"), at, BASE["made"] + s["make_gain"], length)

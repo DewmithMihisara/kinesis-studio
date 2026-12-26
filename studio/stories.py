@@ -8,7 +8,7 @@ from fastapi import APIRouter, Body
 from fastapi.concurrency import run_in_threadpool
 
 from studio import film as F
-from studio import mix, store
+from studio import cuts, mix, store
 from studio.film import Film
 from studio.jobs import final
 from studio.library import number, text
@@ -47,10 +47,12 @@ def clean(body, old) -> dict:
                 "camera": pick_one(s.get("camera"), F.CAMERAS, None),
                 "characters": list(dict.fromkeys(c for c in map(ident, s.get("characters") or []) if c))[:2],
                 "speech": pick_one(s.get("speech"), F.SPEECH, "none"), "speaker": ident(s.get("speaker")),
-                "text": words(s.get("text"), 400), "seconds": round(number(s.get("seconds", 3), 1.5, 5), 1),
+                "text": words(s.get("text"), 400), "seconds": round(number(s.get("seconds", 3), 1, 5), 1),
                 "sounds": [{"sound": e["sound"], "at": round(number(e.get("at", 0), 0, 8), 1), "gain": round(number(e.get("gain", 0), -30, 12))}
                            for e in (s.get("sounds") or [])[:6] if ident(e.get("sound"))],
-                "make_sound": words(s.get("make_sound"), 300), "make_gain": round(number(s.get("make_gain", 0), -30, 12))}
+                "make_sound": words(s.get("make_sound"), 300), "make_gain": round(number(s.get("make_gain", 0), -30, 12)),
+                "lips": bool(s.get("lips")), "push": pick_one(s.get("push"), F.MOVES, "auto"),
+                "cut": s["cut"] if s.get("speech") == "same" and type(s.get("cut")) is int and 0 < s["cut"] < 200 else None}
 
     def scene(sc):
         return {"id": new(sc.get("id")), "place": words(sc.get("place"), 400), "time": words(sc.get("time"), 60) or "day",
@@ -58,13 +60,14 @@ def clean(body, old) -> dict:
                 "shots": [shot(s) for s in (sc.get("shots") or [])[:60]]}
     return F.set_cameras({**old, "title": text(body.get("title"), 100, "title"), "narrator": ident(body.get("narrator")),
             "motion": pick_one(body.get("motion"), ("twos", "smooth"), "twos"),
+            "pace": pick_one(body.get("pace"), F.PACES, "normal"),
             "look": words(body.get("look"), 800) or F.config()["scene"],
             "scenes": [scene(sc) for sc in (body.get("scenes") or [])[:30]]})
 
 
 def summary(story):
     shots = store.shots(story)
-    length = sum(s["seconds"] if s["speech"] == "none" else F.spoken_guess(s["text"]) + 0.6 for s in shots)
+    length = sum(s["seconds"] if s["speech"] == "none" else 0 if s["speech"] == "same" else F.spoken_guess(s["text"]) + (0.1 if story.get("pace") == "fast" else 0.6) for s in shots)
     return {"id": story["id"], "title": story["title"], "updated": story["updated"], "shots": len(shots), "seconds": round(length),
             "problems": len(F.check(story)), "work": store.size(F.home(story["id"])),
             "bytes": store.size(store.folder("stories", story["id"])) + store.size(F.home(story["id"]))}
@@ -85,7 +88,7 @@ def new_story(body: dict = Body(...)):
 @api.get("/stories/{item_id}")
 def story(item_id: str):
     s = F.set_cameras(store.get("stories", item_id))
-    return {"story": s, "problems": F.check(s), "limits": {"on": F.TALK_LIMIT, "other": 4.4, "letters": F.LETTERS}}
+    return {"story": s, "problems": Film(item_id).problems(), "limits": {"on": F.TALK_LIMIT, "other": 4.4, "tight": 4.8, "letters": F.LETTERS}}
 
 
 @api.put("/stories/{item_id}")
@@ -94,7 +97,17 @@ def save_story(item_id: str, body: dict = Body(...)):
     if body.get("updated") != old["updated"]:
         raise Problem("This story was changed in another window. Reload the page to see the newest version.")
     s = store.save("stories", clean(body, old))
-    return {"story": s, "problems": F.check(s)}
+    return {"story": s, "problems": Film(item_id).problems()}
+
+
+@api.post("/stories/{item_id}/suggest")
+def suggest(item_id: str, body: dict = Body(...)):
+    """Extra pictures for one line. Nothing is saved: the page adds them, and the person keeps or changes them."""
+    s = store.get("stories", item_id)
+    shot = next((x for x in store.shots(s) if x["id"] == body.get("shot")), None)
+    if not shot:
+        raise Problem("That shot no longer exists.")
+    return {"shots": cuts.suggest(s, shot)}
 
 
 @api.delete("/stories/{item_id}")
@@ -136,7 +149,7 @@ def pick(item_id: str, body: dict = Body(...)):
             raise Problem("That option no longer matches the story. Make it again.")
         facts = F.P.read_json(film.path(shot, stage, n).with_suffix(".json"), {}) or {}
         if facts.get("too_long"):
-            raise Problem(f"This take is {facts['seconds']:.1f} seconds, and the limit for this shot is {F.line_limit(shot):.1f}. "
+            raise Problem(f"This take is {facts['seconds']:.1f} seconds, and the limit for this shot is {film.line_limit(shot):.1f}. "
                           "Shorten the line or split the shot.")
         mine["pick"] = n
     F.save_state(item_id, film.state)

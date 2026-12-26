@@ -2,13 +2,12 @@
 from lib import manifest
 from lib import process as P
 from studio import audio, speech, store
-from studio.film import Film, line_limit
+from studio.film import Film
 
 
 def ready(params):
     film = Film(params["id"])
-    from studio.film import check
-    problems = check(film.story)
+    problems = film.problems()
     if problems:
         raise store.Problem("The story is not ready. " + problems[0]["text"])
     return film
@@ -40,8 +39,9 @@ def run(params, ctx):
         P.set_job(stage="checking the words")
         for (shot, n), item in zip(todo, items):
             dest = film.path(shot, "voice", n)
-            length = speech.finish(dest.with_suffix(".raw"), dest)
+            length = speech.finish(dest.with_suffix(".raw"), dest, film.fast)
             score, said = audio.match(shot["text"], dest)
             P.write_json(dest.with_suffix(".json"), {"seconds": length, "match": score, "heard": said,
-                                                     "too_long": length > line_limit(shot)})
+                                                     "words": audio.word_times(shot["text"], dest),
+                                                     "too_long": length > film.line_limit(shot)})
             manifest.mark(dest, film.key(shot, "voice", n))

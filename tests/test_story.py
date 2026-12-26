@@ -6,7 +6,7 @@ import pytest
 from lib import manifest
 from lib import process as P
 from studio import audio, film as F
-from studio import mix, store, stories
+from studio import cuts, mix, store, stories
 from studio.film import Film
 from studio.jobs import clips, effects, final, lines, pictures, places, views
 from studio.store import Problem
@@ -40,11 +40,13 @@ def make(film, stage, seconds=1.5):
         dest.parent.mkdir(parents=True, exist_ok=True)
         if stage == "voice":
             audio.ffmpeg("-f", "lavfi", "-i", f"sine={400 + n * 50}:d={seconds}", dest)
-            P.write_json(dest.with_suffix(".json"), {"seconds": seconds, "match": 1, "heard": "", "too_long": False})
+            words = audio.split_words(shot["text"])
+            P.write_json(dest.with_suffix(".json"), {"seconds": seconds, "match": 1, "heard": "", "too_long": False,
+                                                     "words": audio.fill_times(words, {0: 0.0, len(words): seconds})})
         elif stage in ("place", "view", "picture"):
             dest.write_bytes(f"{stage} {shot['id']} {n}".encode())
         elif stage == "clip":
-            rate = 25 if shot["speech"] == "on" else 16
+            rate = 25 if film.talks(shot) else 16
             audio.ffmpeg("-f", "lavfi", "-i", f"testsrc2=s=832x480:r={rate}", "-frames:v", film.frames(shot), "-pix_fmt", "yuv420p", dest)
         else:
             audio.ffmpeg("-f", "lavfi", "-i", "sine=200:d=2", dest)
@@ -243,3 +245,103 @@ def test_steady_keeps_the_length_and_covers_the_first_frames(tmp_path):
     first = subprocess.run(["ffmpeg", "-v", "error", "-i", str(dest), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                            capture_output=True).stdout[:3]
     assert first[2] > 200 and first[0] < 40
+
+
+# --- fast cuts -----------------------------------------------------------------
+
+@pytest.fixture
+def fast(story):
+    """One line over three pictures (voice only, hands, face again), then a short second line."""
+    s = store.get("stories", story)
+    cast, who = s["scenes"][0]["shots"][1]["characters"], s["scenes"][0]["shots"][1]["speaker"]
+    base = {"see": "Mira", "move": "She turns", "characters": cast}
+    s.update(pace="fast", motion="smooth")
+    s["scenes"][0]["shots"] = [
+        {**base, "speech": "off", "speaker": who, "text": "They told me, I needed a plan for today."},
+        {**base, "speech": "same", "framing": "detail"}, {**base, "speech": "same", "lips": True, "framing": "close"},
+        {**base, "speech": "on", "speaker": who, "text": "Priorities, baby."}]
+    return stories.save_story(story, s)["story"]["id"]
+
+
+def test_one_line_runs_over_several_pictures_without_a_gap(fast):
+    film = Film(fast)
+    assert film.problems() == [] and [film.needs(s, "voice") for s in film.shots] == [True, False, False, True]
+    make(film, "voice", 2.4)
+    for s in (film.shots[0], film.shots[3]):
+        stories.pick(fast, {"shot": s["id"], "stage": "voice", "n": 1})
+    film = Film(fast)
+    beats = list(film.beats(film.shots[0]).values())
+    assert beats[0][0] == 0 and all(a[1] == b[0] for a, b in zip(beats, beats[1:]))
+    assert abs(beats[-1][1] / F.FPS - (2.4 + 2 * F.EDGE)) < 0.05
+    starts = film.words(film.shots[0])[1]
+    for cut in (beats[1][0], beats[2][0]):  # every cut is at the start of a word
+        assert min(abs(cut / F.FPS - t) for t in starts) < 0.03
+    assert [film.talks(s) for s in film.shots] == [False, False, True, True]
+
+
+def test_the_voice_stays_with_the_mouth_after_a_cut(fast):
+    film = approve_all(fast, *F.STAGES)
+    for s in film.shots:
+        start = film.beats(s)[s["id"]][0] / F.FPS
+        # the moment of the recording that is heard on the first visible frame, seen from the clip and from the mix
+        assert abs((film.offset(s) - film.voice_at(s)) - (start - film.lead_in(s))) < 0.001
+        rate = 25 if film.talks(s) else 16
+        assert film.frames(s) / rate >= film.offset(s) + film.seconds(s) and (film.talks(s) or film.frames(s) % 4 == 1)
+
+
+def test_moving_a_cut_remakes_the_mouth_and_not_the_voice(fast):
+    film = approve_all(fast, *F.STAGES)
+    s = store.get("stories", fast)
+    s["scenes"][0]["shots"][2]["cut"] = 7
+    stories.save_story(fast, s)
+    film = Film(fast)
+    a, b, c, d = film.shots
+    assert film.approved("voice") and film.approved("picture") and not film.picked(c, "clip") and film.picked(d, "clip")
+    assert abs(film.beats(a)[c["id"]][0] / F.FPS - film.words(a)[1][7]) < 0.03
+
+
+def test_the_video_has_no_silence_at_the_cuts(fast):
+    film = approve_all(fast, *F.STAGES)
+    use, out = {s["id"]: film.picked(s, "clip") for s in film.shots}, film.home / "fast.mp4"
+    length = mix.build(film, out, use, True)
+    assert length == pytest.approx(sum(film.seconds(s) for s in film.shots)) and length < 2 * 1.5 + 0.3
+    assert probe(out, "width,height,nb_read_frames", "v:0") == f"1920,1080,{round(length * 24)}"
+    done = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(out), "-af", "silencedetect=noise=-38dB:d=0.15", "-f", "null", "-"],
+                          capture_output=True, text=True)
+    assert "silence_start" not in done.stderr
+
+
+@pytest.mark.parametrize("change, words", [
+    ({0: {"speech": "none"}}, "no line comes before"), ({0: {"speech": "narrator"}}, "narrator is never seen"),
+    ({2: {"characters": []}}, "add the person who speaks")])
+def test_check_explains_a_line_that_cannot_keep_going(fast, change, words):
+    s = store.get("stories", fast)
+    for i, c in change.items():
+        s["scenes"][0]["shots"][i].update(c)
+    assert any(words in p["text"] for p in F.check(s))
+
+
+def test_normal_stories_keep_their_timing_and_have_a_still_camera(story):
+    film = approve_all(story, *F.STAGES)
+    assert not any(film.tight(s) or film.camera_move(s) or film.offset(s) for s in film.shots)
+    assert all(film.lead_in(s) == F.LEAD for s in film.shots)
+
+
+def test_words_that_were_not_heard_get_a_time_in_between():
+    assert audio.split_words("Yo, yo\u2014they told me") == ["Yo,", "yo\u2014", "they", "told", "me"]
+    assert audio.fill_times(["aa", "bb", "cc", "dd"], {0: 0.0, 2: 1.0, 4: 3.0}) == [0.0, 0.5, 1.0, 2.0]
+
+
+def test_suggested_cuts_use_what_is_in_the_hands(story):
+    s = store.get("stories", story)
+    shot = s["scenes"][0]["shots"][1]
+    shot.update(see="Mira stands there holding a half-eaten snack in one hand and checking her phone in the other, in red boots",
+                text="Yo, yo, yo, they told me I needed a really good plan for all of today and tomorrow.")
+    store.save("stories", s)
+    more = stories.suggest(story, {"shot": shot["id"]})["shots"]
+    assert cuts.held(shot["see"]) == ["a half-eaten snack", "her phone"]
+    assert len(more) == 2 and "snack" in more[0]["see"] and more[1]["lips"]
+    s["scenes"][0]["shots"][2:2] = more
+    assert stories.save_story(story, s)["problems"] == []
+    with pytest.raises(Problem, match="already runs"):
+        stories.suggest(story, {"shot": shot["id"]})

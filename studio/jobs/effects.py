@@ -23,7 +23,7 @@ def run(params, ctx):
         dest = film.path(shot, "sound", n)
         with ctx.unit("effects"):
             # The sound model counts frames as if there were always 25 a second.
-            audio.ffmpeg("-i", film.picked(shot, "clip"), "-an", "-vf", "fps=25", "-crf", "18", view)
+            audio.ffmpeg("-ss", film.offset(shot), "-t", film.seconds(shot), "-i", film.picked(shot, "clip"), "-an", "-vf", "fps=25", "-crf", "18", view)
             r = comfy.run(graphs.foley(comfy.put(view, f"{shot['id']}.mp4"), shot["make_sound"], shot["seed"] + n,
                                        round(film.seconds(shot), 2)))
             raw = comfy.take(r["files"], dest.with_name("raw.flac"))
